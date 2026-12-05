@@ -1,7 +1,7 @@
 name: Build & release
 
 # Push a version tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`)
-# and this builds the Windows installer + Linux AppImage and attaches them to a GitHub release.
+# and this builds the Windows .exe + Linux .deb installer and AppImage and attaches them to a GitHub release.
 on:
   push:
     tags: ['v*']
@@ -36,6 +36,7 @@ jobs:
           path: |
             dist/*.exe
             dist/*.AppImage
+            dist/*.deb
           if-no-files-found: error
 
   release:

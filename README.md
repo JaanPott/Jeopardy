@@ -9,7 +9,8 @@ Get the latest version from the [Releases page](https://github.com/JaanPott/Jeop
 - **Windows:** `KuldVillak-x.y.z.exe`. Download it and double-click it. Nothing to install, and the game opens straight away.
   Windows may show "Windows protected your PC" the first time, because the app isn't code-signed. Click **More info → Run anyway**.
   Your games and scores are saved in your user profile, so they stay even if you move or replace the `.exe`.
-- **Linux:** `KuldVillak-x.y.z.AppImage`. Make it executable (`chmod +x KuldVillak-*.AppImage`) and run it.
+- **Linux (installer):** `KuldVillak-x.y.z.deb`, for Linux Mint, Ubuntu, Debian and similar. Double-click it and choose *Install* (or run `sudo apt install ./KuldVillak-x.y.z.deb`). KuldVillak then appears in the applications menu. To uninstall: `sudo apt remove kuldvillak`.
+- **Linux (no install):** `KuldVillak-x.y.z.AppImage`. Make it executable (`chmod +x KuldVillak-*.AppImage`) and run it.
 
 ## How it works
 
@@ -36,7 +37,7 @@ Get the latest version from the [Releases page](https://github.com/JaanPott/Jeop
 ```bash
 npm install
 npm start            # run the app
-npm run dist:linux   # build an AppImage into dist/
+npm run dist:linux   # build the .deb installer and the AppImage into dist/
 npm run dist:win     # build the portable Windows .exe into dist/ (on Windows)
 ```
 
@@ -45,8 +46,8 @@ npm run dist:win     # build the portable Windows .exe into dist/ (on Windows)
 Bump `version` in `package.json`, then push a tag:
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
-GitHub Actions builds the Windows `.exe` and the Linux AppImage and attaches both to a new release.
+GitHub Actions builds the Windows `.exe`, the Linux `.deb` installer and the AppImage and attaches them to a new release.
