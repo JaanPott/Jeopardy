@@ -47,7 +47,46 @@ function fitText(el, maxPx, minPx = 8) {
    Data
    ====================================================================== */
 const newClue = (question = '', answer = '', dailyDouble = false) =>
-  ({ id: uid(), question, answer, dailyDouble });
+  ({ id: uid(), question, answer, dailyDouble, qMedia: null, aMedia: null });
+
+/* ---------- Media (images / videos) ---------- */
+let MEDIA_BASE = '';
+const SAFE_MEDIA = /^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/;
+
+/** Validates a stored media reference; `renamed` maps file names changed during import. */
+function normalizeMedia(m, renamed = {}) {
+  if (!m || typeof m !== 'object' || !['image', 'video'].includes(m.type)) return null;
+  const file = renamed[m.file] || m.file;
+  if (typeof file !== 'string' || !SAFE_MEDIA.test(file)) return null;
+  return { type: m.type, file, name: String(m.name || file) };
+}
+
+const mediaUrl = (m) => MEDIA_BASE + encodeURIComponent(m.file);
+
+function collectMedia(board) {
+  const out = [];
+  board.categories.forEach((c) => c.clues.forEach((q) => {
+    if (q.qMedia) out.push(q.qMedia.file);
+    if (q.aMedia) out.push(q.aMedia.file);
+  }));
+  if (board.final.qMedia) out.push(board.final.qMedia.file);
+  if (board.final.aMedia) out.push(board.final.aMedia.file);
+  return [...new Set(out)];
+}
+
+const hasQuestion = (q) => !!(q.question.trim() || q.qMedia);
+
+/** <img> or <video> for a media reference. `play` = shown on the game screen (autoplay + sound). */
+function mediaEl(m, play) {
+  const missing = (e) => e.target.replaceWith(h('div', { class: 'media-missing' }, 'Meediafail puudub'));
+  if (m.type === 'video') {
+    return h('video', {
+      src: mediaUrl(m), controls: true, autoplay: !!play, muted: !play, playsInline: true,
+      preload: play ? 'auto' : 'metadata', onerror: missing
+    });
+  }
+  return h('img', { src: mediaUrl(m), alt: '', draggable: false, onerror: missing });
+}
 
 const SAMPLE = {
   rowValues: [200, 400, 600, 800, 1000],
@@ -105,14 +144,14 @@ function sampleBoard() {
       clues: clues.map(([q, a], ri) =>
         newClue(q, a, SAMPLE.dailyDoubles.some(([c, r]) => c === ci && r === ri)))
     })),
-    final: { ...SAMPLE.final }
+    final: { ...SAMPLE.final, qMedia: null, aMedia: null }
   };
 }
 
 const defaultTeams = () => [1, 2, 3].map((n) => ({ id: uid(), name: `Võistkond ${n}`, score: 0 }));
 
 /** Makes any loaded/imported board safe to use (ids present, every column has one clue per row). */
-function normalizeBoard(b) {
+function normalizeBoard(b, renamed = {}) {
   b = b && typeof b === 'object' ? b : {};
   const rowValues = Array.isArray(b.rowValues) ? b.rowValues.map((v) => toInt(v)) : [];
   const categories = (Array.isArray(b.categories) ? b.categories : []).map((c) => {
@@ -120,7 +159,9 @@ function normalizeBoard(b) {
       id: (q && q.id) || uid(),
       question: String((q && q.question) || ''),
       answer: String((q && q.answer) || ''),
-      dailyDouble: !!(q && q.dailyDouble)
+      dailyDouble: !!(q && q.dailyDouble),
+      qMedia: normalizeMedia(q && q.qMedia, renamed),
+      aMedia: normalizeMedia(q && q.aMedia, renamed)
     }));
     while (clues.length < rowValues.length) clues.push(newClue());
     return { id: (c && c.id) || uid(), name: String((c && c.name) || ''), clues };
@@ -129,7 +170,13 @@ function normalizeBoard(b) {
   return {
     rowValues,
     categories,
-    final: { category: String(f.category || ''), question: String(f.question || ''), answer: String(f.answer || '') }
+    final: {
+      category: String(f.category || ''),
+      question: String(f.question || ''),
+      answer: String(f.answer || ''),
+      qMedia: normalizeMedia(f.qMedia, renamed),
+      aMedia: normalizeMedia(f.aMedia, renamed)
+    }
   };
 }
 
@@ -215,7 +262,7 @@ $('#btn-new-game').addEventListener('click', () => {
 
 $('#btn-final').addEventListener('click', () => {
   const f = state.board.final;
-  if (!f.question.trim()) {
+  if (!f.question.trim() && !f.qMedia) {
     alert('Finaalvoor on seadistamata. Lisa finaalküsimus admini vaates.');
     return;
   }
@@ -223,20 +270,23 @@ $('#btn-final').addEventListener('click', () => {
 });
 
 $('#btn-export').addEventListener('click', async () => {
-  const ok = await window.kv.exportBoard(state.board);
-  if (ok) setSaveStatus('Mäng eksporditud ✓');
+  setSaveStatus('Ekspordin…');
+  const res = await window.kv.exportBoard(state.board, collectMedia(state.board));
+  if (res && res.error) alert('Eksportimine ebaõnnestus.');
+  setSaveStatus(res === true ? 'Mäng eksporditud ✓' : '');
 });
 
 $('#btn-import').addEventListener('click', async () => {
   const data = await window.kv.importBoard();
   if (!data) return;
-  const board = data.board || data; // accept both a board file and a full save file
+  const raw = (data && data.board) || {};
+  const board = raw.board || raw; // accept both a board file and a full save file
   if (data.error || !Array.isArray(board.categories) || !Array.isArray(board.rowValues)) {
-    alert('Faili ei õnnestunud lugeda. Vali KuldVillakust eksporditud .json fail.');
+    alert('Faili ei õnnestunud lugeda. Vali KuldVillakust eksporditud .kvmang (või .json) fail.');
     return;
   }
   if (!confirm('Importida mäng? Praegune laud asendatakse imporditud lauaga.')) return;
-  state.board = normalizeBoard(board);
+  state.board = normalizeBoard(board, data.renamed || {});
   state.play.used = {};
   state.play.lastValue = 0;
   persist();
@@ -268,7 +318,7 @@ function renderBoard() {
     b.categories.forEach((cat, ci) => {
       const clue = cat.clues[ri];
       const used = !!state.play.used[clue.id];
-      const empty = !clue.question.trim();
+      const empty = !hasQuestion(clue);
       const tile = h('div', {
         class: 'cell tile' + (used ? ' used' : '') + (empty ? ' empty' : ''),
         title: used ? 'Paremklõps avab küsimuse uuesti' : ''
@@ -371,7 +421,7 @@ function advance() {
 }
 
 $('#overlay').addEventListener('click', (e) => {
-  if (e.target.closest('input, button, .wager-form')) return;
+  if (e.target.closest('input, button, video, .wager-form')) return;
   advance();
 });
 
@@ -428,12 +478,10 @@ function renderOverlay() {
     }
 
     if (cur.stage === 'question') {
-      box.append(h('div', { class: 'clue-text' }, clue.question.trim() || 'Küsimus on lisamata.'));
+      box.append(...clueBody(clue.question, clue.qMedia, 'Küsimus on lisamata.', ''));
       box.append(h('div', { class: 'hint' }, 'Kliki, et näha vastust'));
     } else {
-      box.append(h('div', { class: 'clue-small' }, clue.question));
-      box.append(h('div', { class: 'answer-label' }, 'VASTUS'));
-      box.append(h('div', { class: 'clue-text answer' }, clue.answer.trim() || 'Vastus on lisamata.'));
+      box.append(...answerBody(clue.question, clue.answer, clue.aMedia));
       box.append(h('div', { class: 'hint' }, 'Kliki, et naasta mängulauale'));
     }
   } else {
@@ -445,23 +493,40 @@ function renderOverlay() {
         h('div', { class: 'hint' }, 'Võistkonnad teevad oma panused · Kliki, et näha küsimust'));
     } else if (cur.stage === 'question') {
       box.append(h('div', { class: 'clue-meta' }, 'Finaalvoor  ·  ', f.category));
-      box.append(h('div', { class: 'clue-text' }, f.question));
+      box.append(...clueBody(f.question, f.qMedia, 'Küsimus on lisamata.', ''));
       box.append(h('div', { class: 'hint' }, 'Kliki, et näha vastust'));
     } else {
       box.append(h('div', { class: 'clue-meta' }, 'Finaalvoor  ·  ', f.category));
-      box.append(h('div', { class: 'clue-small' }, f.question));
-      box.append(h('div', { class: 'answer-label' }, 'VASTUS'));
-      box.append(h('div', { class: 'clue-text answer' }, f.answer.trim() || 'Vastus on lisamata.'));
+      box.append(...answerBody(f.question, f.answer, f.aMedia));
       box.append(h('div', { class: 'hint' }, 'Kliki, et sulgeda finaalvoor'));
     }
   }
   fitOverlayText();
 }
 
+/** Picture/video (if any) with the text under it. Text alone fills the screen like on TV. */
+function clueBody(text, media, emptyText, extraClass) {
+  const out = [];
+  if (media) out.push(h('div', { class: 'media-wrap' }, mediaEl(media, true)));
+  if (text.trim() || !media) {
+    out.push(h('div', { class: 'clue-text' + (media ? ' with-media' : '') + (extraClass ? ' ' + extraClass : '') },
+      text.trim() || emptyText));
+  }
+  return out;
+}
+
+function answerBody(question, answer, media) {
+  return [
+    question.trim() ? h('div', { class: 'clue-small' }, question) : null,
+    h('div', { class: 'answer-label' }, 'VASTUS'),
+    ...clueBody(answer, media, 'Vastus on lisamata.', 'answer')
+  ].filter(Boolean);
+}
+
 function fitOverlayText() {
   const ov = $('#overlay');
   const t = $('#overlay .clue-text');
-  if (t) fitText(t, ov.clientHeight * 0.115, 12);
+  if (t) fitText(t, ov.clientHeight * (t.classList.contains('with-media') ? 0.075 : 0.115), 12);
 }
 
 /* ======================================================================
@@ -588,7 +653,7 @@ function renderAdmin() {
   root.innerHTML = '';
   const b = state.board;
   const n = b.categories.length, m = b.rowValues.length;
-  const filled = b.categories.reduce((s, c) => s + c.clues.filter((q) => q.question.trim()).length, 0);
+  const filled = b.categories.reduce((s, c) => s + c.clues.filter(hasQuestion).length, 0);
 
   root.append(
     h('div', { class: 'admin-head' },
@@ -633,10 +698,14 @@ function renderAdmin() {
 
     b.categories.forEach((cat, ci) => {
       const clue = cat.clues[ri];
-      const empty = !clue.question.trim();
+      const empty = !hasQuestion(clue);
+      const chip = (label, m) => m ? h('span', { class: 'chip' }, label + (m.type === 'video' ? 'video' : 'pilt')) : null;
       grid.append(h('button', { class: 'acell' + (empty ? ' empty' : ''), onclick: () => openEditor(ci, ri) },
-        h('div', { class: 'aval' }, fmt(b.rowValues[ri])),
-        h('div', { class: 'aq' }, empty ? 'tühi – kliki lisamiseks' : clue.question),
+        h('div', { class: 'aval-row' },
+          h('span', { class: 'aval' }, fmt(b.rowValues[ri])),
+          chip('K: ', clue.qMedia),
+          chip('V: ', clue.aMedia)),
+        h('div', { class: 'aq' }, empty ? 'tühi – kliki lisamiseks' : (clue.question || '(ainult meedia)')),
         clue.answer.trim() ? h('div', { class: 'aa' }, 'Vastus: ' + clue.answer) : null,
         clue.dailyDouble ? h('span', { class: 'badge' }, 'Topeltpanus') : null));
     });
@@ -659,7 +728,9 @@ function renderAdmin() {
       'Viimane küsimus, mille puhul iga võistkond teeb oma panuse. Mängus avaneb see nupuga „Finaalvoor“.'),
     field('Kategooria', 'category', false, 'nt Maailma pealinnad'),
     field('Küsimus', 'question', true, 'Finaalküsimuse tekst'),
-    field('Vastus', 'answer', false, 'Õige vastus')));
+    mediaSlot(() => f.qMedia, (m) => { f.qMedia = m; persist(); }),
+    field('Vastus', 'answer', false, 'Õige vastus'),
+    mediaSlot(() => f.aMedia, (m) => { f.aMedia = m; persist(); })));
 
   root.scrollTop = scrollTop;
   gridScroll.scrollLeft = scrollLeft;
@@ -689,7 +760,7 @@ function addRow() {
 }
 
 function hasContent(clues) {
-  return clues.some((q) => q.question.trim() || q.answer.trim());
+  return clues.some((q) => q.question.trim() || q.answer.trim() || q.qMedia || q.aMedia);
 }
 
 function deleteCategory(ci) {
@@ -758,6 +829,62 @@ function openEditor(ci, ri) {
   $('#ed-q').focus();
 }
 
+/**
+ * A box for attaching one image or video: click to pick a file, or drag one onto it.
+ * getMedia/setMedia read and write the reference in the board.
+ */
+function mediaSlot(getMedia, setMedia) {
+  const slot = h('div', { class: 'media-slot' });
+  const accept = (res) => {
+    if (!res) return;
+    if (res.error) {
+      alert('Seda faili ei saa kasutada.\n\nToetatud on pildid (PNG, JPG, GIF, WEBP, SVG …) ja videod (MP4, WEBM, MOV …).');
+      return;
+    }
+    setMedia({ type: res.type, file: res.file, name: res.name });
+    render();
+  };
+  const pick = async () => accept(await window.kv.pickMedia());
+  function render() {
+    slot.innerHTML = '';
+    const m = getMedia();
+    slot.classList.toggle('has-media', !!m);
+    if (m) {
+      slot.append(
+        h('div', { class: 'ms-preview' }, mediaEl(m, false)),
+        h('div', { class: 'ms-info' },
+          h('div', { class: 'ms-kind' }, m.type === 'video' ? 'Video' : 'Pilt'),
+          h('div', { class: 'ms-name', title: m.name }, m.name),
+          h('div', { class: 'ms-btns' },
+            h('button', { type: 'button', class: 'mini', onclick: pick }, 'Asenda'),
+            h('button', { type: 'button', class: 'mini del', onclick: () => { setMedia(null); render(); } }, 'Eemalda'))));
+    } else {
+      slot.append(h('button', { type: 'button', class: 'ms-add', onclick: pick },
+        '+ Lisa pilt või video', h('span', { class: 'ms-hint' }, 'või lohista fail siia')));
+    }
+  }
+  slot.addEventListener('dragover', (e) => { e.preventDefault(); slot.classList.add('drag'); });
+  slot.addEventListener('dragleave', () => slot.classList.remove('drag'));
+  slot.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    slot.classList.remove('drag');
+    const file = e.dataTransfer.files[0];
+    if (file) accept(await window.kv.addMediaFile(file));
+  });
+  slot.refresh = render;
+  render();
+  return slot;
+}
+
+// Without this, dropping a file anywhere else would make the window navigate to it.
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => e.preventDefault());
+
+const edQSlot = mediaSlot(() => edPos && edClue().qMedia, (m) => { edClue().qMedia = m; persist(); });
+const edASlot = mediaSlot(() => edPos && edClue().aMedia, (m) => { edClue().aMedia = m; persist(); });
+$('#ed-q').closest('label').after(edQSlot);
+$('#ed-a').closest('label').after(edASlot);
+
 function loadEditor() {
   const { ci, ri } = edPos;
   const cat = state.board.categories[ci];
@@ -768,6 +895,8 @@ function loadEditor() {
   $('#ed-q').value = clue.question;
   $('#ed-a').value = clue.answer;
   $('#ed-dd').checked = clue.dailyDouble;
+  edQSlot.refresh();
+  edASlot.refresh();
   const cells = state.board.categories.length * state.board.rowValues.length;
   const idx = ci * state.board.rowValues.length + ri;
   $('#ed-prev').disabled = idx === 0;
@@ -808,7 +937,9 @@ async function init() {
     board: saved && saved.board ? normalizeBoard(saved.board) : sampleBoard(),
     play: normalizePlay(saved && saved.play)
   };
+  MEDIA_BASE = await window.kv.mediaBase();
   if (!saved) persist();
+  else window.kv.mediaGC(collectMedia(state.board)); // drop files no question uses anymore
   await document.fonts.ready;
   showView('play');
 }

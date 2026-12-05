@@ -1,11 +1,16 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('kv', {
   load: () => ipcRenderer.invoke('data:load'),
   save: (data) => ipcRenderer.invoke('data:save', data),
-  exportBoard: (board) => ipcRenderer.invoke('data:export', board),
-  importBoard: () => ipcRenderer.invoke('data:import'),
   saveSync: (data) => ipcRenderer.sendSync('data:save-sync', data),
+  exportBoard: (board, mediaFiles) => ipcRenderer.invoke('data:export', board, mediaFiles),
+  importBoard: () => ipcRenderer.invoke('data:import'),
+  mediaBase: () => ipcRenderer.invoke('media:base'),
+  pickMedia: () => ipcRenderer.invoke('media:pick'),
+  // Drag & drop: resolve the dropped File to a path, then copy it into the media folder.
+  addMediaFile: (file) => ipcRenderer.invoke('media:add-path', webUtils.getPathForFile(file)),
+  mediaGC: (keep) => ipcRenderer.invoke('media:gc', keep),
   toggleFullscreen: () => ipcRenderer.invoke('window:fullscreen'),
   onFullscreen: (cb) => ipcRenderer.on('window:fullscreen-changed', (_e, on) => cb(on))
 });

@@ -14,11 +14,13 @@ Get the latest version from the [Releases page](https://github.com/JaanPott/Jeop
 **Admin** (*Admin* tab)
 - Add, remove and reorder categories (columns) and rows. Rename categories and change each row's point value.
 - Click a square to edit its question and answer, or to mark it as a **Topeltpanus** (Daily Double).
-- Set up the **Finaalvoor** (final round): category, question and answer.
-- Changes save automatically. *Ekspordi mäng* / *Impordi mäng* save or load a board as a `.json` file.
+- Attach a **picture or video** to the question and/or the answer: click *Lisa pilt või video*, or drag a file onto that box. Supported: PNG, JPG, GIF, WEBP, SVG, AVIF, BMP; MP4, WEBM, MOV, M4V, OGV, MKV.
+- Set up the **Finaalvoor** (final round): category, question and answer (also with optional pictures or videos).
+- Changes save automatically. *Ekspordi mäng* / *Impordi mäng* save or load a whole game, media included, as one `.kvmang` file. Older `.json` exports still open.
 
 **Game** (*Mäng* tab)
 - Click a value to show its question. Click again to show the answer, and once more to go back to the board.
+- A picture is shown above the text. A video starts playing by itself; clicking the video pauses or plays it and doesn't move the game forward.
 - Each team has **−** / **+** buttons that subtract or add the value of the last question opened.
 - Double-click a score to edit it by hand. Click a team name to rename it. Add teams with *Lisa võistkond*, or remove one with ✕.
 - On a Topeltpanus square, enter the wager first. The ± buttons then use the wager.
