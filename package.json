@@ -1,7 +1,7 @@
 {
   "name": "kuldvillak",
   "productName": "KuldVillak",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "KuldVillak – mälumänguprogramm (admin- ja mänguvaade)",
   "author": "Jaan Artur Pott",
   "private": true,
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder",
-    "dist:win": "electron-builder --win nsis",
+    "dist:win": "electron-builder --win portable",
     "dist:linux": "electron-builder --linux AppImage"
   },
   "build": {
@@ -25,14 +25,8 @@
       "buildResources": "build"
     },
     "win": {
-      "target": "nsis",
+      "target": "portable",
       "icon": "build/icon.png"
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "createDesktopShortcut": true,
-      "artifactName": "KuldVillak-Setup-${version}.exe"
     },
     "linux": {
       "target": "AppImage",
@@ -41,7 +35,10 @@
       "artifactName": "KuldVillak-${version}.AppImage",
       "syncDesktopName": true
     },
-    "publish": null
+    "publish": null,
+    "portable": {
+      "artifactName": "KuldVillak-${version}.exe"
+    }
   },
   "devDependencies": {
     "electron": "^45.6.1",
