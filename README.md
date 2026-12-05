@@ -1,0 +1,47 @@
+# KuldVillak
+
+A Jeopardy-style quiz game for Windows and Linux, built with Electron. The whole interface is in Estonian.
+
+## Download
+
+Get the latest version from the [Releases page](https://github.com/JaanPott/Jeopardy/releases/latest):
+
+- **Windows:** `KuldVillak-Setup-x.y.z.exe`. Run it and the game installs and creates a desktop shortcut.
+- **Linux:** `KuldVillak-x.y.z.AppImage`. Make it executable (`chmod +x KuldVillak-*.AppImage`) and run it.
+
+## How it works
+
+**Admin** (*Admin* tab)
+- Add, remove and reorder categories (columns) and rows. Rename categories and change each row's point value.
+- Click a square to edit its question and answer, or to mark it as a **Topeltpanus** (Daily Double).
+- Set up the **Finaalvoor** (final round): category, question and answer.
+- Changes save automatically. *Ekspordi mäng* / *Impordi mäng* save or load a board as a `.json` file.
+
+**Game** (*Mäng* tab)
+- Click a value to show its question. Click again to show the answer, and once more to go back to the board.
+- Each team has **−** / **+** buttons that subtract or add the value of the last question opened.
+- Double-click a score to edit it by hand. Click a team name to rename it. Add teams with *Lisa võistkond*, or remove one with ✕.
+- On a Topeltpanus square, enter the wager first. The ± buttons then use the wager.
+- *Finaalvoor* opens the final round, where each team enters its own wager.
+- *Uus mäng* reopens every question and resets the scores to 0. Right-click a used square to reopen just that one.
+- `F11` or *Täisekraan* switches to fullscreen. `Space`/`Enter` moves forward and `Esc` closes the question.
+
+## Development
+
+```bash
+npm install
+npm start            # run the app
+npm run dist:linux   # build an AppImage into dist/
+npm run dist:win     # build a Windows installer into dist/ (on Windows)
+```
+
+## Releasing
+
+Bump `version` in `package.json`, then push a tag:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+GitHub Actions builds the Windows installer and the Linux AppImage and attaches both to a new release.
