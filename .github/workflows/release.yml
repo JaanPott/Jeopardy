@@ -1,7 +1,9 @@
 name: Build & release
 
-# Push a version tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`)
-# and this builds the Windows .exe + Linux .deb installer and AppImage and attaches them to a GitHub release.
+# Push a version tag (e.g. `git tag v1.0.3 && git push origin v1.0.3`) and this builds
+# the Windows .exe, the Linux .deb installer + AppImage and the macOS .dmg,
+# and attaches them all to a GitHub release.
+# Running it by hand (Actions → Build & release → Run workflow) only builds, without releasing.
 on:
   push:
     tags: ['v*']
@@ -13,12 +15,15 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
             script: dist:win
           - os: ubuntu-latest
             script: dist:linux
+          - os: macos-latest
+            script: dist:mac
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +35,14 @@ jobs:
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Check the macOS app (signature + Intel and Apple Silicon)
+        if: runner.os == 'macOS'
+        run: |
+          APP="$(find dist -maxdepth 2 -name 'KuldVillak.app' | head -1)"
+          echo "App: $APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E 'Signature|Identifier|Format'
+          lipo -archs "$APP/Contents/MacOS/KuldVillak"
       - uses: actions/upload-artifact@v4
         with:
           name: build-${{ matrix.os }}
@@ -37,6 +50,7 @@ jobs:
             dist/*.exe
             dist/*.AppImage
             dist/*.deb
+            dist/*.dmg
           if-no-files-found: error
 
   release:

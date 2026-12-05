@@ -11,6 +11,9 @@ Get the latest version from the [Releases page](https://github.com/JaanPott/Jeop
   Your games and scores are saved in your user profile, so they stay even if you move or replace the `.exe`.
 - **Linux (installer):** `KuldVillak-x.y.z.deb`, for Linux Mint, Ubuntu, Debian and similar. Double-click it and choose *Install* (or run `sudo apt install ./KuldVillak-x.y.z.deb`). KuldVillak then appears in the applications menu. To uninstall: `sudo apt remove kuldvillak`.
 - **Linux (no install):** `KuldVillak-x.y.z.AppImage`. Make it executable (`chmod +x KuldVillak-*.AppImage`) and run it.
+- **macOS:** `KuldVillak-x.y.z.dmg`, for macOS 12 or newer on both Intel and Apple Silicon Macs. Open it and drag **KuldVillak** into **Applications**.
+  The app isn't notarized by Apple, so the first time macOS says it can't check it for malware. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** (on macOS 14 and older you can also right-click the app and choose **Open**).
+  If macOS instead says the app "is damaged", run `xattr -cr /Applications/KuldVillak.app` in Terminal once.
 
 ## How it works
 
@@ -39,6 +42,7 @@ npm install
 npm start            # run the app
 npm run dist:linux   # build the .deb installer and the AppImage into dist/
 npm run dist:win     # build the portable Windows .exe into dist/ (on Windows)
+npm run dist:mac     # build the macOS .dmg into dist/ (on a Mac)
 ```
 
 ## Releasing
@@ -46,8 +50,8 @@ npm run dist:win     # build the portable Windows .exe into dist/ (on Windows)
 Bump `version` in `package.json`, then push a tag:
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
-GitHub Actions builds the Windows `.exe`, the Linux `.deb` installer and the AppImage and attaches them to a new release.
+GitHub Actions builds the Windows `.exe`, the Linux `.deb` installer and AppImage, and the macOS `.dmg`, and attaches them to a new release.
