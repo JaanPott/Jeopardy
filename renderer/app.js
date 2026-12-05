@@ -55,6 +55,11 @@ const SAFE_MEDIA = /^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/;
 
 /** Validates a stored media reference; `renamed` maps file names changed during import. */
 function normalizeMedia(m, renamed = {}) {
+  if (m && m.type === 'youtube') {
+    if (!YT_ID.test(String(m.videoId))) return null;
+    const t = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
+    return { type: 'youtube', videoId: m.videoId, start: t(m.start), end: t(m.end), title: String(m.title || '') };
+  }
   if (!m || typeof m !== 'object' || !['image', 'video'].includes(m.type)) return null;
   const file = renamed[m.file] || m.file;
   if (typeof file !== 'string' || !SAFE_MEDIA.test(file)) return null;
@@ -63,14 +68,107 @@ function normalizeMedia(m, renamed = {}) {
 
 const mediaUrl = (m) => MEDIA_BASE + encodeURIComponent(m.file);
 
+/* ---------- YouTube links (played with YouTube's own player, never downloaded) ---------- */
+const YT_ID = /^[A-Za-z0-9_-]{11}$/;
+
+/** Reads "83", "83s", "1m23s", "1:23" or "1:02:03" as seconds. Empty → null, nonsense → NaN. */
+function parseTime(t) {
+  t = String(t == null ? '' : t).trim();
+  if (!t) return null;
+  if (/^\d+$/.test(t)) return parseInt(t, 10);
+  if (/^\d+(:[0-5]?\d){1,2}$/.test(t)) return t.split(':').reduce((a, p) => a * 60 + parseInt(p, 10), 0);
+  const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  if (m && (m[1] || m[2] || m[3])) return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+  return NaN;
+}
+
+function fmtTime(sec) {
+  const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  const p = (n) => String(n).padStart(2, '0');
+  return hh ? `${hh}:${p(mm)}:${p(ss)}` : `${mm}:${p(ss)}`;
+}
+
+/** Accepts youtube.com/watch, youtu.be, /shorts/, /embed/, /live/ links (or a bare video id). */
+function parseYouTube(input) {
+  let s = String(input || '').trim();
+  if (!s) return null;
+  if (YT_ID.test(s)) return { videoId: s, start: null };
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  let u;
+  try { u = new URL(s); } catch { return null; }
+  const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|music\.)/, '');
+  let id = null;
+  if (host === 'youtu.be') id = u.pathname.split('/')[1];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    if (u.pathname === '/watch') id = u.searchParams.get('v');
+    else {
+      const m = u.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/?#]+)/);
+      if (m) id = m[1];
+    }
+  }
+  if (!id || !YT_ID.test(id)) return null;
+  const t = parseTime(u.searchParams.get('t') || u.searchParams.get('start'));
+  return { videoId: id, start: Number.isFinite(t) ? t : null };
+}
+
+const ytThumb = (m) => `https://i.ytimg.com/vi/${m.videoId}/mqdefault.jpg`;
+const ytRange = (m) => m.start == null && m.end == null
+  ? 'Kogu video'
+  : `${fmtTime(m.start || 0)} – ${m.end == null ? 'lõpuni' : fmtTime(m.end)}`;
+
+const YT_ERRORS = {
+  2: 'YouTube\'i link on vigane.',
+  5: 'Seda YouTube\'i videot ei saa siin mängida.',
+  100: 'See YouTube\'i video on eemaldatud või privaatne.',
+  101: 'Video omanik ei luba seda väljaspool YouTube\'i mängida.',
+  150: 'Video omanik ei luba seda väljaspool YouTube\'i mängida.',
+  153: 'YouTube\'i mängija ei käivitunud.'
+};
+
+/** YouTube's player in an iframe, with our own message if the video can't play. */
+function youtubePlayer(m) {
+  const params = new URLSearchParams({
+    autoplay: '1', rel: '0', playsinline: '1', iv_load_policy: '3', modestbranding: '1',
+    enablejsapi: '1', origin: location.origin
+  });
+  if (m.start != null) params.set('start', m.start);
+  if (m.end != null) params.set('end', m.end);
+  const frame = h('iframe', {
+    src: `https://www.youtube-nocookie.com/embed/${m.videoId}?${params}`,
+    allow: 'autoplay; encrypted-media; fullscreen; picture-in-picture',
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    title: m.title || 'YouTube'
+  });
+  const msg = h('div', { class: 'yt-msg hidden' });
+  const wrap = h('div', { class: 'yt-frame' }, frame, msg);
+  const showError = (text) => { msg.textContent = text; msg.classList.remove('hidden'); };
+  if (!navigator.onLine) showError('Internetiühendus puudub – YouTube\'i videot ei saa mängida.');
+
+  // Ask the player to report events (errors) back to us.
+  const onMessage = (e) => {
+    if (e.source !== frame.contentWindow) return;
+    let data;
+    try { data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
+    if (data && data.event === 'onError') showError(YT_ERRORS[data.info] || 'YouTube\'i video mängimine ebaõnnestus.');
+  };
+  window.addEventListener('message', onMessage);
+  frame.addEventListener('load', () => {
+    frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'kv', channel: 'widget' }), '*');
+  });
+  // Stop listening once the clue screen is closed.
+  const obs = new MutationObserver(() => {
+    if (!wrap.isConnected) { window.removeEventListener('message', onMessage); obs.disconnect(); }
+  });
+  requestAnimationFrame(() => obs.observe(document.body, { childList: true, subtree: true }));
+  return wrap;
+}
+
 function collectMedia(board) {
   const out = [];
-  board.categories.forEach((c) => c.clues.forEach((q) => {
-    if (q.qMedia) out.push(q.qMedia.file);
-    if (q.aMedia) out.push(q.aMedia.file);
-  }));
-  if (board.final.qMedia) out.push(board.final.qMedia.file);
-  if (board.final.aMedia) out.push(board.final.aMedia.file);
+  const add = (m) => { if (m && m.file) out.push(m.file); }; // YouTube links have no file
+  board.categories.forEach((c) => c.clues.forEach((q) => { add(q.qMedia); add(q.aMedia); }));
+  add(board.final.qMedia);
+  add(board.final.aMedia);
   return [...new Set(out)];
 }
 
@@ -79,6 +177,12 @@ const hasQuestion = (q) => !!(q.question.trim() || q.qMedia);
 /** <img> or <video> for a media reference. `play` = shown on the game screen (autoplay + sound). */
 function mediaEl(m, play) {
   const missing = (e) => e.target.replaceWith(h('div', { class: 'media-missing' }, 'Meediafail puudub'));
+  if (m.type === 'youtube') {
+    if (play) return youtubePlayer(m);
+    return h('div', { class: 'yt-thumb' },
+      h('img', { src: ytThumb(m), alt: '', draggable: false, onerror: (e) => e.target.remove() }),
+      h('span', { class: 'yt-badge' }, '▶'));
+  }
   if (m.type === 'video') {
     return h('video', {
       src: mediaUrl(m), controls: true, autoplay: !!play, muted: !play, playsInline: true,
@@ -699,7 +803,7 @@ function renderAdmin() {
     b.categories.forEach((cat, ci) => {
       const clue = cat.clues[ri];
       const empty = !hasQuestion(clue);
-      const chip = (label, m) => m ? h('span', { class: 'chip' }, label + (m.type === 'video' ? 'video' : 'pilt')) : null;
+      const chip = (label, m) => m ? h('span', { class: 'chip' }, label + ({ video: 'video', youtube: 'YouTube' }[m.type] || 'pilt')) : null;
       grid.append(h('button', { class: 'acell' + (empty ? ' empty' : ''), onclick: () => openEditor(ci, ri) },
         h('div', { class: 'aval-row' },
           h('span', { class: 'aval' }, fmt(b.rowValues[ri])),
@@ -830,11 +934,13 @@ function openEditor(ci, ri) {
 }
 
 /**
- * A box for attaching one image or video: click to pick a file, or drag one onto it.
- * getMedia/setMedia read and write the reference in the board.
+ * A box for attaching one image, video or YouTube link: click to pick a file, drag one onto it,
+ * or paste a YouTube link. getMedia/setMedia read and write the reference in the board.
  */
 function mediaSlot(getMedia, setMedia) {
   const slot = h('div', { class: 'media-slot' });
+  let ytForm = null; // null = closed, otherwise { url, start, end } prefill
+
   const accept = (res) => {
     if (!res) return;
     if (res.error) {
@@ -845,11 +951,77 @@ function mediaSlot(getMedia, setMedia) {
     render();
   };
   const pick = async () => accept(await window.kv.pickMedia());
+  const openYt = (prefill) => { ytForm = prefill || { url: '', start: '', end: '' }; render(); };
+
+  function renderYtForm() {
+    const url = h('input', { type: 'text', class: 'yt-url', value: ytForm.url, placeholder: 'https://www.youtube.com/watch?v=…', spellcheck: false });
+    const start = h('input', { type: 'text', class: 'yt-time', value: ytForm.start, placeholder: '0:00' });
+    const end = h('input', { type: 'text', class: 'yt-time', value: ytForm.end, placeholder: 'lõpuni' });
+    const status = h('div', { class: 'yt-status' });
+    const addBtn = h('button', { type: 'button', class: 'mini primary' }, 'Lisa');
+    const fail = (text) => { status.textContent = text; status.className = 'yt-status err'; addBtn.disabled = false; };
+
+    // Pasting a link that contains a time (…&t=83) fills in the start time.
+    url.addEventListener('input', () => {
+      const p = parseYouTube(url.value);
+      if (p && p.start != null && !start.value.trim()) start.value = fmtTime(p.start);
+    });
+
+    const submit = async () => {
+      const p = parseYouTube(url.value);
+      if (!p) return fail('See ei tundu olevat YouTube\'i link.');
+      const st = parseTime(start.value), en = parseTime(end.value);
+      if (Number.isNaN(st) || Number.isNaN(en)) return fail('Aja kuju on vale. Kasuta nt 1:23 või 83.');
+      if (st != null && en != null && en <= st) return fail('Lõpuaeg peab olema hilisem kui algusaeg.');
+      addBtn.disabled = true;
+      status.textContent = 'Kontrollin videot…';
+      status.className = 'yt-status';
+      const info = await window.kv.youtubeInfo(p.videoId);
+      if (!info.ok && info.reason === 'embed') return fail('Video omanik ei luba seda väljaspool YouTube\'i mängida. Vali mõni teine video.');
+      if (!info.ok && (info.reason === 'notfound' || info.reason === 'invalid')) return fail('Sellist videot ei leitud (eemaldatud või privaatne?).');
+      if (!info.ok) alert('Videot ei saanud kontrollida (internetiühendus puudub?). Link lisatakse siiski.');
+      setMedia({ type: 'youtube', videoId: p.videoId, start: st, end: en, title: info.title || 'YouTube\'i video' });
+      ytForm = null;
+      render();
+    };
+    addBtn.addEventListener('click', submit);
+    [url, start, end].forEach((i) => i.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+    }));
+
+    slot.append(h('div', { class: 'yt-form' },
+      h('div', { class: 'ms-kind' }, 'YouTube\'i link'),
+      url,
+      h('div', { class: 'yt-row' },
+        h('label', {}, 'Algus', start),
+        h('label', {}, 'Lõpp', end),
+        h('span', { class: 'spacer' }),
+        h('button', { type: 'button', class: 'mini', onclick: () => { ytForm = null; render(); } }, 'Tühista'),
+        addBtn),
+      status,
+      h('div', { class: 'ms-hint' }, 'Video mängib YouTube\'ist, seega on mängu ajal vaja internetiühendust.')));
+    setTimeout(() => url.focus(), 0);
+  }
+
   function render() {
     slot.innerHTML = '';
     const m = getMedia();
-    slot.classList.toggle('has-media', !!m);
-    if (m) {
+    slot.classList.toggle('has-media', !!m && !ytForm);
+    if (ytForm) return renderYtForm();
+    if (m && m.type === 'youtube') {
+      const link = `https://www.youtube.com/watch?v=${m.videoId}`;
+      slot.append(
+        h('div', { class: 'ms-preview' }, mediaEl(m, false)),
+        h('div', { class: 'ms-info' },
+          h('div', { class: 'ms-kind' }, 'YouTube · ' + ytRange(m)),
+          h('div', { class: 'ms-name', title: m.title }, m.title || link),
+          h('div', { class: 'ms-btns' },
+            h('button', {
+              type: 'button', class: 'mini',
+              onclick: () => openYt({ url: link, start: m.start == null ? '' : fmtTime(m.start), end: m.end == null ? '' : fmtTime(m.end) })
+            }, 'Muuda'),
+            h('button', { type: 'button', class: 'mini del', onclick: () => { setMedia(null); render(); } }, 'Eemalda'))));
+    } else if (m) {
       slot.append(
         h('div', { class: 'ms-preview' }, mediaEl(m, false)),
         h('div', { class: 'ms-info' },
@@ -859,19 +1031,27 @@ function mediaSlot(getMedia, setMedia) {
             h('button', { type: 'button', class: 'mini', onclick: pick }, 'Asenda'),
             h('button', { type: 'button', class: 'mini del', onclick: () => { setMedia(null); render(); } }, 'Eemalda'))));
     } else {
-      slot.append(h('button', { type: 'button', class: 'ms-add', onclick: pick },
-        '+ Lisa pilt või video', h('span', { class: 'ms-hint' }, 'või lohista fail siia')));
+      slot.append(h('div', { class: 'ms-empty' },
+        h('button', { type: 'button', class: 'ms-add', onclick: pick },
+          '+ Lisa pilt või video', h('span', { class: 'ms-hint' }, 'või lohista fail siia')),
+        h('button', { type: 'button', class: 'ms-add ms-yt', onclick: () => openYt() },
+          h('span', { class: 'yt-icon' }, '▶'), 'YouTube\'i link', h('span', { class: 'ms-hint' }, 'kleebi video aadress'))));
     }
   }
+
   slot.addEventListener('dragover', (e) => { e.preventDefault(); slot.classList.add('drag'); });
   slot.addEventListener('dragleave', () => slot.classList.remove('drag'));
   slot.addEventListener('drop', async (e) => {
     e.preventDefault();
     slot.classList.remove('drag');
     const file = e.dataTransfer.files[0];
-    if (file) accept(await window.kv.addMediaFile(file));
+    if (file) return accept(await window.kv.addMediaFile(file));
+    // A link dragged from the browser's address bar or a YouTube page.
+    const text = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+    const p = parseYouTube((text || '').split('\n')[0]);
+    if (p) openYt({ url: text.split('\n')[0].trim(), start: p.start == null ? '' : fmtTime(p.start), end: '' });
   });
-  slot.refresh = render;
+  slot.refresh = () => { ytForm = null; render(); };
   render();
   return slot;
 }

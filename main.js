@@ -1,8 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
 const crypto = require('crypto');
-const { pathToFileURL } = require('url');
 const AdmZip = require('adm-zip');
 
 // Set by the test harness to render without a visible window.
@@ -16,6 +16,60 @@ const VIDEO_EXT = ['mp4', 'webm', 'ogv', 'ogg', 'mov', 'm4v', 'mkv'];
 const SAFE_NAME = /^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/;
 
 let win;
+let ORIGIN = ''; // http://127.0.0.1:<port>, set once the local server is up
+
+/* ---------- Local server ----------
+   The app is served over http://127.0.0.1 instead of file:// because YouTube's
+   player refuses to run inside pages that have no web origin ("Error 153").
+   It only listens on this computer and only serves the app's own files and media. */
+const MIME = {
+  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  json: 'application/json', txt: 'text/plain; charset=utf-8', woff2: 'font/woff2',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  bmp: 'image/bmp', svg: 'image/svg+xml', avif: 'image/avif',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', ogg: 'video/ogg',
+  mov: 'video/quicktime', mkv: 'video/x-matroska'
+};
+const mimeOf = (p) => MIME[path.extname(p).slice(1).toLowerCase()] || 'application/octet-stream';
+
+function sendMedia(req, res, file) {
+  let size;
+  try { size = fs.statSync(file).size; } catch { res.writeHead(404); return res.end(); }
+  const headers = { 'Content-Type': mimeOf(file), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m && (m[1] || m[2])) {
+    // Byte ranges let videos seek and start quickly.
+    let start = m[1] ? parseInt(m[1], 10) : size - parseInt(m[2], 10);
+    let end = m[1] && m[2] ? parseInt(m[2], 10) : size - 1;
+    start = Math.max(0, start); end = Math.min(end, size - 1);
+    if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': size });
+  fs.createReadStream(file).pipe(res);
+}
+
+function startServer() {
+  const RENDERER = path.join(__dirname, 'renderer');
+  const server = http.createServer((req, res) => {
+    let pathname;
+    try { pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
+    if (pathname.startsWith('/media/')) {
+      const name = pathname.slice('/media/'.length);
+      if (!SAFE_NAME.test(name)) { res.writeHead(404); return res.end(); }
+      return sendMedia(req, res, path.join(MEDIA_DIR(), name));
+    }
+    const file = path.normalize(path.join(RENDERER, pathname === '/' ? 'index.html' : pathname));
+    if (!file.startsWith(RENDERER + path.sep)) { res.writeHead(404); return res.end(); }
+    fs.readFile(file, (err, buf) => {
+      if (err) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': mimeOf(file), 'Cache-Control': 'no-cache' });
+      res.end(buf);
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -32,6 +86,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      autoplayPolicy: 'no-user-gesture-required',
       offscreen: HEADLESS
     }
   });
@@ -39,7 +94,15 @@ function createWindow() {
   if (!HEADLESS) win.maximize();
   win.on('enter-full-screen', () => win.webContents.send('window:fullscreen-changed', true));
   win.on('leave-full-screen', () => win.webContents.send('window:fullscreen-changed', false));
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // Links such as "Watch on YouTube" open in the normal browser, never inside the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(ORIGIN + '/')) e.preventDefault();
+  });
+  win.loadURL(ORIGIN + '/index.html');
 }
 
 /* ---------- Saved game ---------- */
@@ -91,7 +154,23 @@ async function addMedia(srcPath) {
   return { type, file, name: path.basename(srcPath) };
 }
 
-ipcMain.handle('media:base', () => pathToFileURL(MEDIA_DIR()).href + '/');
+ipcMain.handle('media:base', () => ORIGIN + '/media/');
+
+/** Looks a YouTube video up (title, and whether its owner allows playing it outside YouTube). */
+ipcMain.handle('youtube:info', async (_e, videoId) => {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(String(videoId))) return { ok: false, reason: 'invalid' };
+  const url = 'https://www.youtube.com/oembed?format=json&url=' +
+    encodeURIComponent('https://www.youtube.com/watch?v=' + videoId);
+  try {
+    const res = await net.fetch(url);
+    if (res.status === 401 || res.status === 403) return { ok: false, reason: 'embed' };
+    if (!res.ok) return { ok: false, reason: 'notfound' };
+    const data = await res.json();
+    return { ok: true, title: String(data.title || '') };
+  } catch {
+    return { ok: false, reason: 'offline' };
+  }
+});
 
 ipcMain.handle('media:pick', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
@@ -195,7 +274,10 @@ ipcMain.handle('window:fullscreen', () => {
   return win.isFullScreen();
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+  ORIGIN = 'http://127.0.0.1:' + (await startServer());
+  createWindow();
+});
 app.on('window-all-closed', () => app.quit());
 
 module.exports = { exportGame, importGame, getWindow: () => win };

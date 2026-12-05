@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('kv', {
   // Drag & drop: resolve the dropped File to a path, then copy it into the media folder.
   addMediaFile: (file) => ipcRenderer.invoke('media:add-path', webUtils.getPathForFile(file)),
   mediaGC: (keep) => ipcRenderer.invoke('media:gc', keep),
+  youtubeInfo: (videoId) => ipcRenderer.invoke('youtube:info', videoId),
   toggleFullscreen: () => ipcRenderer.invoke('window:fullscreen'),
   onFullscreen: (cb) => ipcRenderer.on('window:fullscreen-changed', (_e, on) => cb(on))
 });
