@@ -849,7 +849,8 @@ function renderAdmin() {
       h('button', { class: 'abtn', onclick: restoreSample }, 'Taasta näidismäng'),
       h('span', { class: 'stats' }, `${n} kategooriat × ${m} rida · ${filled}/${n * m} küsimust täidetud`)),
     h('p', { class: 'help' },
-      'Kliki ruudul, et muuta küsimust ja vastust. Kategooria nime muutmiseks kirjuta selle lahtrisse. ',
+      'Kliki ruudul, et muuta küsimust ja vastust. Ruudu nurgas olevad ▲ ▼ liigutavad ainult seda küsimust, vasakul olevad terve rea. ',
+      'Kategooria nime muutmiseks kirjuta selle lahtrisse. ',
       'Muudatused salvestuvad automaatselt.'));
 
   const grid = h('div', { class: 'agrid' });
@@ -877,22 +878,28 @@ function renderAdmin() {
     grid.append(h('div', { class: 'arow' },
       valInput,
       h('div', { class: 'ctrl', style: 'display:flex;gap:4px' },
-        h('button', { class: 'mini', title: 'Liiguta üles', disabled: ri === 0, onclick: () => moveRow(ri, -1) }, '▲'),
-        h('button', { class: 'mini', title: 'Liiguta alla', disabled: ri === m - 1, onclick: () => moveRow(ri, 1) }, '▼'),
+        h('button', { class: 'mini', title: 'Liiguta tervet rida üles', disabled: ri === 0, onclick: () => moveRow(ri, -1) }, '▲'),
+        h('button', { class: 'mini', title: 'Liiguta tervet rida alla', disabled: ri === m - 1, onclick: () => moveRow(ri, 1) }, '▼'),
         h('button', { class: 'mini del', title: 'Kustuta rida', onclick: () => deleteRow(ri) }, '✕'))));
 
     b.categories.forEach((cat, ci) => {
       const clue = cat.clues[ri];
       const empty = !hasQuestion(clue);
       const chip = (label, m) => m ? h('span', { class: 'chip' }, label + (m.audioOnly ? 'heli' : m.crop ? 'pildi osa' : { video: 'video', youtube: 'YouTube' }[m.type] || 'pilt')) : null;
-      grid.append(h('button', { class: 'acell' + (empty ? ' empty' : ''), onclick: () => openEditor(ci, ri) },
+      const cell = h('button', { class: 'acell' + (empty ? ' empty' : ''), onclick: () => openEditor(ci, ri) },
         h('div', { class: 'aval-row' },
           h('span', { class: 'aval' }, fmt(b.rowValues[ri])),
           chip('K: ', clue.qMedia),
           chip('V: ', clue.aMedia)),
         h('div', { class: 'aq' }, empty ? 'tühi – kliki lisamiseks' : (clue.question || '(ainult meedia)')),
         clue.answer.trim() ? h('div', { class: 'aa' }, 'Vastus: ' + clue.answer) : null,
-        clue.dailyDouble ? h('span', { class: 'badge' }, 'Topeltpanus') : null));
+        clue.dailyDouble ? h('span', { class: 'badge' }, 'Topeltpanus') : null);
+      // Move just this clue within its category (the row buttons move the whole row).
+      grid.append(h('div', { class: 'acell-wrap' },
+        cell,
+        h('div', { class: 'cell-move' },
+          h('button', { class: 'mini', title: 'Liiguta see küsimus üles', disabled: ri === 0, onclick: () => moveClue(ci, ri, -1) }, '▲'),
+          h('button', { class: 'mini', title: 'Liiguta see küsimus alla', disabled: ri === m - 1, onclick: () => moveClue(ci, ri, 1) }, '▼'))));
     });
   }
 
@@ -975,6 +982,16 @@ function moveCategory(ci, dir) {
 }
 
 // Moves a row's questions up/down; the point values stay in place (top row stays cheapest).
+/** Swaps one clue with its neighbour in the same category; it takes on that row's value. */
+function moveClue(ci, ri, dir) {
+  const clues = state.board.categories[ci].clues;
+  const j = ri + dir;
+  if (j < 0 || j >= clues.length) return;
+  [clues[ri], clues[j]] = [clues[j], clues[ri]];
+  persist();
+  renderAdmin();
+}
+
 function moveRow(ri, dir) {
   const j = ri + dir;
   if (j < 0 || j >= state.board.rowValues.length) return;

@@ -821,3 +821,20 @@ body.is-fullscreen main { height: 100%; }
 .crop-h.ne { right: -8px; top: -8px; cursor: nesw-resize; }
 .crop-h.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
 .crop-h.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+
+/* Admin: moving a single clue up/down inside its category */
+.acell-wrap { position: relative; }
+.acell-wrap .acell { width: 100%; }
+.acell-wrap .acell .aa { padding-right: 50px; }
+.cell-move {
+  position: absolute; right: 5px; bottom: 5px;
+  display: flex; gap: 3px;
+  opacity: .45; transition: opacity .12s;
+}
+.acell-wrap:hover .cell-move, .cell-move:focus-within { opacity: 1; }
+.cell-move .mini {
+  padding: 1px 5px; font-size: 10px; line-height: 1.4;
+  background: rgba(0, 0, 0, .45); border: 1px solid rgba(255, 255, 255, .35); color: #fff;
+}
+.cell-move .mini:hover:not(:disabled) { background: var(--gold); color: #1a1000; border-color: var(--gold); }
+.cell-move .mini:disabled { opacity: .3; }

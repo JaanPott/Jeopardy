@@ -19,6 +19,7 @@ Get the latest version from the [Releases page](https://github.com/JaanPott/Jeop
 
 **Admin** (*Admin* tab)
 - Add, remove and reorder categories (columns) and rows. Rename categories and change each row's point value.
+- Move a single question up or down within its category with the small ▲ ▼ in the corner of its cell (it takes on the new row's points). The ▲ ▼ next to the point values move a whole row.
 - Click a square to edit its question and answer, or to mark it as a **Topeltpanus** (Daily Double).
 - Attach a **picture or video** to the question and/or the answer: click *Lisa pilt või video*, or drag a file onto that box. Supported: PNG, JPG, GIF, WEBP, SVG, AVIF, BMP; MP4, WEBM, MOV, M4V, OGV, MKV.
 - Or add a **YouTube link** (*YouTube'i link*): paste the video address and optionally a start and end time (e.g. `1:23` – `1:38`) so only that part plays. A link containing a time (`…&t=83`) fills in the start time automatically. The video plays through YouTube's own player and is not downloaded, so the computer needs an internet connection during the game. If a video's owner doesn't allow it to be played outside YouTube, the app tells you when you add it.
@@ -52,8 +53,8 @@ npm run dist:mac     # build the macOS .dmg into dist/ (on a Mac)
 Bump `version` in `package.json`, then push a tag:
 
 ```bash
-git tag v1.0.5
-git push origin v1.0.5
+git tag v1.0.6
+git push origin v1.0.6
 ```
 
 GitHub Actions builds the Windows `.exe`, the Linux `.deb` installer and AppImage, and the macOS `.dmg`, and attaches them to a new release.
