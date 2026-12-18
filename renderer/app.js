@@ -58,12 +58,14 @@ function normalizeMedia(m, renamed = {}) {
   if (m && m.type === 'youtube') {
     if (!YT_ID.test(String(m.videoId))) return null;
     const t = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
-    return { type: 'youtube', videoId: m.videoId, start: t(m.start), end: t(m.end), title: String(m.title || '') };
+    return { type: 'youtube', videoId: m.videoId, start: t(m.start), end: t(m.end), title: String(m.title || ''), audioOnly: !!m.audioOnly };
   }
   if (!m || typeof m !== 'object' || !['image', 'video'].includes(m.type)) return null;
   const file = renamed[m.file] || m.file;
   if (typeof file !== 'string' || !SAFE_MEDIA.test(file)) return null;
-  return { type: m.type, file, name: String(m.name || file) };
+  const out = { type: m.type, file, name: String(m.name || file) };
+  if (m.type === 'video') out.audioOnly = !!m.audioOnly;
+  return out;
 }
 
 const mediaUrl = (m) => MEDIA_BASE + encodeURIComponent(m.file);
@@ -125,6 +127,25 @@ const YT_ERRORS = {
   153: 'YouTube\'i mängija ei käivitunud.'
 };
 
+/**
+ * Covers a playing video so only its sound is heard (for "guess the sound" clues).
+ * `ctl` = { toggle(), replay() }. Returns the cover with setState('playing' | 'paused' | 'ended').
+ */
+function audioCover(ctl) {
+  const playBtn = h('button', { type: 'button', class: 'ac-btn', onclick: () => ctl.toggle() }, '⏸ Paus');
+  const cover = h('div', { class: 'audio-cover playing' },
+    h('div', { class: 'ac-bars' }, h('i'), h('i'), h('i'), h('i'), h('i')),
+    h('div', { class: 'ac-label' }, 'Kuula!'),
+    h('div', { class: 'ac-btns' },
+      playBtn,
+      h('button', { type: 'button', class: 'ac-btn', onclick: () => ctl.replay() }, '↺ Kuula uuesti')));
+  cover.setState = (st) => {
+    cover.classList.toggle('playing', st === 'playing');
+    playBtn.textContent = st === 'playing' ? '⏸ Paus' : '▶ Mängi';
+  };
+  return cover;
+}
+
 /** YouTube's player in an iframe, with our own message if the video can't play. */
 function youtubePlayer(m) {
   const params = new URLSearchParams({
@@ -140,16 +161,36 @@ function youtubePlayer(m) {
     title: m.title || 'YouTube'
   });
   const msg = h('div', { class: 'yt-msg hidden' });
-  const wrap = h('div', { class: 'yt-frame' }, frame, msg);
+  const wrap = h('div', { class: 'yt-frame' + (m.audioOnly ? ' audio-only' : '') }, frame);
   const showError = (text) => { msg.textContent = text; msg.classList.remove('hidden'); };
   if (!navigator.onLine) showError('Internetiühendus puudub – YouTube\'i videot ei saa mängida.');
 
-  // Ask the player to report events (errors) back to us.
+  // Audio only: the player keeps running underneath, we drive it through YouTube's iframe API.
+  let ytState = -1; // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+  const cmd = (func, args = []) =>
+    frame.contentWindow && frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+  const replay = () => { cmd('seekTo', [m.start || 0, true]); cmd('playVideo'); };
+  const cover = m.audioOnly && audioCover({
+    toggle: () => (ytState === 1 || ytState === 3 ? cmd('pauseVideo') : ytState === 0 ? replay() : cmd('playVideo')),
+    replay
+  });
+  if (cover) wrap.append(cover);
+  wrap.append(msg);
+
+  // Ask the player to report events (errors, play state) back to us.
   const onMessage = (e) => {
     if (e.source !== frame.contentWindow) return;
     let data;
     try { data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
-    if (data && data.event === 'onError') showError(YT_ERRORS[data.info] || 'YouTube\'i video mängimine ebaõnnestus.');
+    if (!data) return;
+    if (data.event === 'onError') showError(YT_ERRORS[data.info] || 'YouTube\'i video mängimine ebaõnnestus.');
+    let st = null;
+    if (data.event === 'onStateChange' && typeof data.info === 'number') st = data.info;
+    if (data.event === 'infoDelivery' && data.info && typeof data.info.playerState === 'number') st = data.info.playerState;
+    if (st != null && st !== ytState) {
+      ytState = st;
+      if (cover) cover.setState(st === 1 || st === 3 ? 'playing' : st === 0 ? 'ended' : 'paused');
+    }
   };
   window.addEventListener('message', onMessage);
   frame.addEventListener('load', () => {
@@ -161,6 +202,18 @@ function youtubePlayer(m) {
   });
   requestAnimationFrame(() => obs.observe(document.body, { childList: true, subtree: true }));
   return wrap;
+}
+
+/** A video file played as sound only: the picture is covered, our buttons control it. */
+function videoAudioOnly(m, missing) {
+  const video = h('video', { src: mediaUrl(m), autoplay: true, playsInline: true, preload: 'auto', onerror: missing });
+  const cover = audioCover({
+    toggle: () => (video.paused ? video.play() : video.pause()),
+    replay: () => { video.currentTime = 0; video.play(); }
+  });
+  video.addEventListener('play', () => cover.setState('playing'));
+  video.addEventListener('pause', () => cover.setState(video.ended ? 'ended' : 'paused'));
+  return h('div', { class: 'yt-frame audio-only' }, video, cover);
 }
 
 function collectMedia(board) {
@@ -177,6 +230,7 @@ const hasQuestion = (q) => !!(q.question.trim() || q.qMedia);
 /** <img> or <video> for a media reference. `play` = shown on the game screen (autoplay + sound). */
 function mediaEl(m, play) {
   const missing = (e) => e.target.replaceWith(h('div', { class: 'media-missing' }, 'Meediafail puudub'));
+  if (!play && m.audioOnly) return h('div', { class: 'audio-thumb' }, '🔊');
   if (m.type === 'youtube') {
     if (play) return youtubePlayer(m);
     return h('div', { class: 'yt-thumb' },
@@ -184,6 +238,7 @@ function mediaEl(m, play) {
       h('span', { class: 'yt-badge' }, '▶'));
   }
   if (m.type === 'video') {
+    if (play && m.audioOnly) return videoAudioOnly(m, missing);
     return h('video', {
       src: mediaUrl(m), controls: true, autoplay: !!play, muted: !play, playsInline: true,
       preload: play ? 'auto' : 'metadata', onerror: missing
@@ -525,7 +580,7 @@ function advance() {
 }
 
 $('#overlay').addEventListener('click', (e) => {
-  if (e.target.closest('input, button, video, .wager-form')) return;
+  if (e.target.closest('input, button, video, .yt-frame, .wager-form')) return;
   advance();
 });
 
@@ -803,7 +858,7 @@ function renderAdmin() {
     b.categories.forEach((cat, ci) => {
       const clue = cat.clues[ri];
       const empty = !hasQuestion(clue);
-      const chip = (label, m) => m ? h('span', { class: 'chip' }, label + ({ video: 'video', youtube: 'YouTube' }[m.type] || 'pilt')) : null;
+      const chip = (label, m) => m ? h('span', { class: 'chip' }, label + (m.audioOnly ? 'heli' : { video: 'video', youtube: 'YouTube' }[m.type] || 'pilt')) : null;
       grid.append(h('button', { class: 'acell' + (empty ? ' empty' : ''), onclick: () => openEditor(ci, ri) },
         h('div', { class: 'aval-row' },
           h('span', { class: 'aval' }, fmt(b.rowValues[ri])),
@@ -980,7 +1035,8 @@ function mediaSlot(getMedia, setMedia) {
       if (!info.ok && info.reason === 'embed') return fail('Video omanik ei luba seda väljaspool YouTube\'i mängida. Vali mõni teine video.');
       if (!info.ok && (info.reason === 'notfound' || info.reason === 'invalid')) return fail('Sellist videot ei leitud (eemaldatud või privaatne?).');
       if (!info.ok) alert('Videot ei saanud kontrollida (internetiühendus puudub?). Link lisatakse siiski.');
-      setMedia({ type: 'youtube', videoId: p.videoId, start: st, end: en, title: info.title || 'YouTube\'i video' });
+      const prev = getMedia();
+      setMedia({ type: 'youtube', videoId: p.videoId, start: st, end: en, title: info.title || 'YouTube\'i video', audioOnly: !!(prev && prev.audioOnly) });
       ytForm = null;
       render();
     };
@@ -1003,6 +1059,16 @@ function mediaSlot(getMedia, setMedia) {
     setTimeout(() => url.focus(), 0);
   }
 
+  // Video or sound only (sound only hides the picture on the game screen).
+  const modeSwitch = (m) => {
+    const opt = (label, audioOnly) => h('button', {
+      type: 'button', class: 'ms-opt' + (!!m.audioOnly === audioOnly ? ' on' : ''),
+      onclick: () => { setMedia({ ...m, audioOnly }); render(); }
+    }, label);
+    return h('div', { class: 'ms-mode', title: 'Ainult heli: mängus on pilt peidetud, kuulda on vaid heli' },
+      opt('▶ Video', false), opt('🔊 Ainult heli', true));
+  };
+
   function render() {
     slot.innerHTML = '';
     const m = getMedia();
@@ -1015,6 +1081,7 @@ function mediaSlot(getMedia, setMedia) {
         h('div', { class: 'ms-info' },
           h('div', { class: 'ms-kind' }, 'YouTube · ' + ytRange(m)),
           h('div', { class: 'ms-name', title: m.title }, m.title || link),
+          modeSwitch(m),
           h('div', { class: 'ms-btns' },
             h('button', {
               type: 'button', class: 'mini',
@@ -1027,6 +1094,7 @@ function mediaSlot(getMedia, setMedia) {
         h('div', { class: 'ms-info' },
           h('div', { class: 'ms-kind' }, m.type === 'video' ? 'Video' : 'Pilt'),
           h('div', { class: 'ms-name', title: m.name }, m.name),
+          m.type === 'video' ? modeSwitch(m) : null,
           h('div', { class: 'ms-btns' },
             h('button', { type: 'button', class: 'mini', onclick: pick }, 'Asenda'),
             h('button', { type: 'button', class: 'mini del', onclick: () => { setMedia(null); render(); } }, 'Eemalda'))));

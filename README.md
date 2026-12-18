@@ -22,6 +22,7 @@ Get the latest version from the [Releases page](https://github.com/JaanPott/Jeop
 - Click a square to edit its question and answer, or to mark it as a **Topeltpanus** (Daily Double).
 - Attach a **picture or video** to the question and/or the answer: click *Lisa pilt või video*, or drag a file onto that box. Supported: PNG, JPG, GIF, WEBP, SVG, AVIF, BMP; MP4, WEBM, MOV, M4V, OGV, MKV.
 - Or add a **YouTube link** (*YouTube'i link*): paste the video address and optionally a start and end time (e.g. `1:23` – `1:38`) so only that part plays. A link containing a time (`…&t=83`) fills in the start time automatically. The video plays through YouTube's own player and is not downloaded, so the computer needs an internet connection during the game. If a video's owner doesn't allow it to be played outside YouTube, the app tells you when you add it.
+- For a video or YouTube clip you can choose **▶ Video** or **🔊 Ainult heli** (sound only). Sound only hides the picture (and YouTube's title) during the game and shows play/pause and *Kuula uuesti* (replay) buttons instead – handy for "guess the sound" questions.
 - Set up the **Finaalvoor** (final round): category, question and answer (also with optional pictures or videos).
 - Changes save automatically. *Ekspordi mäng* / *Impordi mäng* save or load a whole game, media included, as one `.kvmang` file. Older `.json` exports still open.
 
@@ -50,8 +51,8 @@ npm run dist:mac     # build the macOS .dmg into dist/ (on a Mac)
 Bump `version` in `package.json`, then push a tag:
 
 ```bash
-git tag v1.0.3
-git push origin v1.0.3
+git tag v1.0.4
+git push origin v1.0.4
 ```
 
 GitHub Actions builds the Windows `.exe`, the Linux `.deb` installer and AppImage, and the macOS `.dmg`, and attaches them to a new release.
