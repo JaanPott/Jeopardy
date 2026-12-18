@@ -65,8 +65,33 @@ function normalizeMedia(m, renamed = {}) {
   if (typeof file !== 'string' || !SAFE_MEDIA.test(file)) return null;
   const out = { type: m.type, file, name: String(m.name || file) };
   if (m.type === 'video') out.audioOnly = !!m.audioOnly;
+  if (m.type === 'image') out.crop = normalizeCrop(m.crop);
   return out;
 }
+
+/** Part of a picture shown during the question: x, y, w, h as fractions of the picture, ar = picture width / height. */
+function normalizeCrop(c) {
+  if (!c || typeof c !== 'object') return null;
+  const [x, y, cw, ch, ar] = [c.x, c.y, c.w, c.h, c.ar].map(Number);
+  if (![x, y, cw, ch, ar].every(Number.isFinite) || ar <= 0) return null;
+  if (x < 0 || y < 0 || cw < 0.02 || ch < 0.02 || x + cw > 1.001 || y + ch > 1.001) return null;
+  return { x, y, w: cw, h: ch, ar };
+}
+
+/** The chosen part of a picture, kept at its own shape. */
+function croppedImg(m, missing) {
+  const c = m.crop;
+  const pct = (v) => (v * 100).toFixed(4) + '%';
+  return h('div', { class: 'crop-view', style: `--ar:${((c.w * c.ar) / c.h).toFixed(5)}` },
+    h('img', {
+      src: mediaUrl(m), alt: '', draggable: false, onerror: missing,
+      style: `width:${pct(1 / c.w)};height:${pct(1 / c.h)};left:${pct(-c.x / c.w)};top:${pct(-c.y / c.h)}`
+    }));
+}
+
+/** On the answer screen a partly shown question picture is revealed whole (unless the answer has its own media). */
+const answerMedia = (qMedia, aMedia) =>
+  aMedia || (qMedia && qMedia.type === 'image' && qMedia.crop ? { ...qMedia, crop: null, reveal: true } : null);
 
 const mediaUrl = (m) => MEDIA_BASE + encodeURIComponent(m.file);
 
@@ -244,7 +269,8 @@ function mediaEl(m, play) {
       preload: play ? 'auto' : 'metadata', onerror: missing
     });
   }
-  return h('img', { src: mediaUrl(m), alt: '', draggable: false, onerror: missing });
+  if (m.crop) return croppedImg(m, missing);
+  return h('img', { src: mediaUrl(m), alt: '', draggable: false, onerror: missing, class: m.reveal ? 'reveal' : null });
 }
 
 const SAMPLE = {
@@ -640,7 +666,7 @@ function renderOverlay() {
       box.append(...clueBody(clue.question, clue.qMedia, 'Küsimus on lisamata.', ''));
       box.append(h('div', { class: 'hint' }, 'Kliki, et näha vastust'));
     } else {
-      box.append(...answerBody(clue.question, clue.answer, clue.aMedia));
+      box.append(...answerBody(clue.question, clue.answer, answerMedia(clue.qMedia, clue.aMedia)));
       box.append(h('div', { class: 'hint' }, 'Kliki, et naasta mängulauale'));
     }
   } else {
@@ -656,7 +682,7 @@ function renderOverlay() {
       box.append(h('div', { class: 'hint' }, 'Kliki, et näha vastust'));
     } else {
       box.append(h('div', { class: 'clue-meta' }, 'Finaalvoor  ·  ', f.category));
-      box.append(...answerBody(f.question, f.answer, f.aMedia));
+      box.append(...answerBody(f.question, f.answer, answerMedia(f.qMedia, f.aMedia)));
       box.append(h('div', { class: 'hint' }, 'Kliki, et sulgeda finaalvoor'));
     }
   }
@@ -858,7 +884,7 @@ function renderAdmin() {
     b.categories.forEach((cat, ci) => {
       const clue = cat.clues[ri];
       const empty = !hasQuestion(clue);
-      const chip = (label, m) => m ? h('span', { class: 'chip' }, label + (m.audioOnly ? 'heli' : { video: 'video', youtube: 'YouTube' }[m.type] || 'pilt')) : null;
+      const chip = (label, m) => m ? h('span', { class: 'chip' }, label + (m.audioOnly ? 'heli' : m.crop ? 'pildi osa' : { video: 'video', youtube: 'YouTube' }[m.type] || 'pilt')) : null;
       grid.append(h('button', { class: 'acell' + (empty ? ' empty' : ''), onclick: () => openEditor(ci, ri) },
         h('div', { class: 'aval-row' },
           h('span', { class: 'aval' }, fmt(b.rowValues[ri])),
@@ -887,7 +913,7 @@ function renderAdmin() {
       'Viimane küsimus, mille puhul iga võistkond teeb oma panuse. Mängus avaneb see nupuga „Finaalvoor“.'),
     field('Kategooria', 'category', false, 'nt Maailma pealinnad'),
     field('Küsimus', 'question', true, 'Finaalküsimuse tekst'),
-    mediaSlot(() => f.qMedia, (m) => { f.qMedia = m; persist(); }),
+    mediaSlot(() => f.qMedia, (m) => { f.qMedia = m; persist(); }, { crop: true }),
     field('Vastus', 'answer', false, 'Õige vastus'),
     mediaSlot(() => f.aMedia, (m) => { f.aMedia = m; persist(); })));
 
@@ -992,9 +1018,10 @@ function openEditor(ci, ri) {
  * A box for attaching one image, video or YouTube link: click to pick a file, drag one onto it,
  * or paste a YouTube link. getMedia/setMedia read and write the reference in the board.
  */
-function mediaSlot(getMedia, setMedia) {
+function mediaSlot(getMedia, setMedia, opts = {}) {
   const slot = h('div', { class: 'media-slot' });
   let ytForm = null; // null = closed, otherwise { url, start, end } prefill
+  let cropForm = null; // null = closed, otherwise the box being edited { x, y, w, h }
 
   const accept = (res) => {
     if (!res) return;
@@ -1069,11 +1096,105 @@ function mediaSlot(getMedia, setMedia) {
       opt('▶ Video', false), opt('🔊 Ainult heli', true));
   };
 
+  // Whole picture, or only a part of it during the question (the answer shows it whole).
+  const cropSwitch = (m) => {
+    const opt = (label, part) => h('button', {
+      type: 'button', class: 'ms-opt' + (!!m.crop === part ? ' on' : ''),
+      onclick: () => {
+        if (part) { cropForm = m.crop ? { ...m.crop } : { x: 0.3, y: 0.3, w: 0.4, h: 0.4 }; }
+        else { setMedia({ ...m, crop: null }); cropForm = null; }
+        render();
+      }
+    }, label);
+    return h('div', { class: 'ms-mode', title: 'Ainult osa: küsimuse ajal näidatakse valitud osa, vastuse ajal tervet pilti' },
+      opt('Terve pilt', false), opt('✂ Ainult osa', true));
+  };
+
+  function renderCropForm(m) {
+    let c = { ...cropForm };
+    const MIN = 0.04;
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const img = h('img', { src: mediaUrl(m), alt: '', draggable: false });
+    const box = h('div', { class: 'crop-box' },
+      ...['nw', 'ne', 'sw', 'se'].map((k) => h('span', { class: 'crop-h ' + k, 'data-corner': k })));
+    const stage = h('div', { class: 'crop-stage' }, img, box);
+    const draw = () => {
+      Object.assign(box.style, { left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' });
+    };
+    draw();
+
+    // Drag inside the box to move it, drag a corner to resize, drag elsewhere to draw a new box.
+    let drag = null;
+    const pt = (e) => {
+      const r = stage.getBoundingClientRect();
+      return { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) };
+    };
+    const span = (a, b) => {
+      // Rectangle between a fixed corner `a` and the pointer `b`, at least MIN in size.
+      let x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+      if (x2 - x1 < MIN) { if (b.x < a.x) x1 = Math.max(0, a.x - MIN); else x2 = Math.min(1, a.x + MIN); x1 = Math.min(x1, x2 - MIN); }
+      if (y2 - y1 < MIN) { if (b.y < a.y) y1 = Math.max(0, a.y - MIN); else y2 = Math.min(1, a.y + MIN); y1 = Math.min(y1, y2 - MIN); }
+      return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+    };
+    stage.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const p = pt(e);
+      const corner = e.target.dataset && e.target.dataset.corner;
+      if (corner) {
+        // The opposite corner stays where it is.
+        drag = { mode: 'span', anchor: { x: corner[1] === 'w' ? c.x + c.w : c.x, y: corner[0] === 'n' ? c.y + c.h : c.y } };
+      } else if (e.target === box) {
+        drag = { mode: 'move', from: p, start: { ...c } };
+      } else {
+        drag = { mode: 'span', anchor: p };
+        c = span(p, p);
+        draw();
+      }
+      stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const p = pt(e);
+      if (drag.mode === 'move') {
+        c.x = clamp(drag.start.x + p.x - drag.from.x, 0, 1 - c.w);
+        c.y = clamp(drag.start.y + p.y - drag.from.y, 0, 1 - c.h);
+      } else {
+        c = span(drag.anchor, p);
+      }
+      draw();
+    });
+    const end = () => { drag = null; };
+    stage.addEventListener('pointerup', end);
+    stage.addEventListener('pointercancel', end);
+
+    const saveBtn = h('button', {
+      type: 'button', class: 'mini primary',
+      onclick: () => {
+        if (!img.naturalWidth) return;
+        setMedia({ ...m, crop: normalizeCrop({ ...c, ar: img.naturalWidth / img.naturalHeight }) });
+        cropForm = null;
+        render();
+      }
+    }, 'Salvesta');
+    img.addEventListener('error', () => { saveBtn.disabled = true; });
+
+    slot.append(h('div', { class: 'crop-form' },
+      h('div', { class: 'ms-kind' }, 'Vali, mis osa pildist küsimuse ajal näidata'),
+      stage,
+      h('div', { class: 'ms-hint' }, 'Lohista kasti, et seda liigutada, ja nurki, et muuta suurust. Uue kasti saad joonistada pildi peale lohistades. Vastuse ajal näidatakse tervet pilti.'),
+      h('div', { class: 'yt-row' },
+        h('span', { class: 'spacer' }),
+        h('button', { type: 'button', class: 'mini', onclick: () => { cropForm = null; render(); } }, 'Tühista'),
+        saveBtn)));
+  }
+
   function render() {
     slot.innerHTML = '';
     const m = getMedia();
-    slot.classList.toggle('has-media', !!m && !ytForm);
+    if (cropForm && !(m && m.type === 'image')) cropForm = null;
+    slot.classList.toggle('has-media', !!m && !ytForm && !cropForm);
     if (ytForm) return renderYtForm();
+    if (cropForm) return renderCropForm(m);
     if (m && m.type === 'youtube') {
       const link = `https://www.youtube.com/watch?v=${m.videoId}`;
       slot.append(
@@ -1095,7 +1216,11 @@ function mediaSlot(getMedia, setMedia) {
           h('div', { class: 'ms-kind' }, m.type === 'video' ? 'Video' : 'Pilt'),
           h('div', { class: 'ms-name', title: m.name }, m.name),
           m.type === 'video' ? modeSwitch(m) : null,
+          m.type === 'image' && opts.crop ? cropSwitch(m) : null,
           h('div', { class: 'ms-btns' },
+            m.type === 'image' && opts.crop && m.crop
+              ? h('button', { type: 'button', class: 'mini', onclick: () => { cropForm = { ...m.crop }; render(); } }, 'Muuda osa')
+              : null,
             h('button', { type: 'button', class: 'mini', onclick: pick }, 'Asenda'),
             h('button', { type: 'button', class: 'mini del', onclick: () => { setMedia(null); render(); } }, 'Eemalda'))));
     } else {
@@ -1119,7 +1244,7 @@ function mediaSlot(getMedia, setMedia) {
     const p = parseYouTube((text || '').split('\n')[0]);
     if (p) openYt({ url: text.split('\n')[0].trim(), start: p.start == null ? '' : fmtTime(p.start), end: '' });
   });
-  slot.refresh = () => { ytForm = null; render(); };
+  slot.refresh = () => { ytForm = null; cropForm = null; render(); };
   render();
   return slot;
 }
@@ -1128,7 +1253,7 @@ function mediaSlot(getMedia, setMedia) {
 document.addEventListener('dragover', (e) => e.preventDefault());
 document.addEventListener('drop', (e) => e.preventDefault());
 
-const edQSlot = mediaSlot(() => edPos && edClue().qMedia, (m) => { edClue().qMedia = m; persist(); });
+const edQSlot = mediaSlot(() => edPos && edClue().qMedia, (m) => { edClue().qMedia = m; persist(); }, { crop: true });
 const edASlot = mediaSlot(() => edPos && edClue().aMedia, (m) => { edClue().aMedia = m; persist(); });
 $('#ed-q').closest('label').after(edQSlot);
 $('#ed-a').closest('label').after(edASlot);

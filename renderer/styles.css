@@ -781,3 +781,43 @@ body.is-fullscreen main { height: 100%; }
   width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(ellipse at center, #1a22f0, #03067a); font-size: 28px;
 }
+
+/* ---------- Showing only part of a picture ---------- */
+.crop-view { position: relative; overflow: hidden; aspect-ratio: var(--ar); background: #000; flex: 0 0 auto; }
+.crop-view img {
+  position: absolute; display: block;
+  max-width: none !important; max-height: none !important;
+  border: 0 !important; box-shadow: none !important; object-fit: fill !important;
+}
+.media-wrap .crop-view {
+  width: min(100cqw, calc(100cqh * var(--ar)));
+  outline: 0.35vw solid #000;
+  box-shadow: 0 0.6vh 2.4vh rgba(0, 0, 0, .55);
+}
+.ms-preview .crop-view { width: min(160px, calc(96px * var(--ar))); }
+/* The whole picture appearing on the answer screen */
+.media-wrap img.reveal { animation: reveal-pic .6s ease-out; }
+@keyframes reveal-pic { from { transform: scale(1.12); opacity: .2; } to { transform: none; opacity: 1; } }
+
+/* Admin: choosing the part */
+.crop-form { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.crop-stage {
+  position: relative; align-self: center; line-height: 0;
+  overflow: hidden; user-select: none; touch-action: none; cursor: crosshair;
+  border-radius: 4px;
+}
+.crop-stage img { display: block; max-width: 100%; max-height: 340px; pointer-events: none; }
+.crop-box {
+  position: absolute; box-sizing: border-box;
+  border: 2px solid var(--gold);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, .65);
+  cursor: move;
+}
+.crop-h {
+  position: absolute; width: 14px; height: 14px;
+  background: var(--gold); border: 2px solid #000; border-radius: 3px;
+}
+.crop-h.nw { left: -8px; top: -8px; cursor: nwse-resize; }
+.crop-h.ne { right: -8px; top: -8px; cursor: nesw-resize; }
+.crop-h.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.crop-h.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
