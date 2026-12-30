@@ -50,7 +50,17 @@
       <label>Vastus
         <textarea id="ed-a" rows="2" placeholder="Õige vastus"></textarea>
       </label>
-      <label class="check"><input type="checkbox" id="ed-dd"> Topeltpanus (võistkond teeb ise panuse)</label>
+      <label class="check"><input type="checkbox" id="ed-dd"> Topeltpanus (võistkond teeb ise panuse, kaks küsimust järjest)</label>
+      <div id="ed-second" class="hidden">
+        <h4>Teine küsimus</h4>
+        <p class="help">Ilmub mängus pärast esimese küsimuse vastust. Tühjaks jättes on ainult üks küsimus.</p>
+        <label>Küsimus
+          <textarea id="ed-q2" rows="4" placeholder="Teise küsimuse tekst"></textarea>
+        </label>
+        <label>Vastus
+          <textarea id="ed-a2" rows="2" placeholder="Teise küsimuse õige vastus"></textarea>
+        </label>
+      </div>
       <div class="ed-buttons">
         <button type="button" id="ed-prev">◀ Eelmine</button>
         <button type="button" id="ed-next">Järgmine ▶</button>

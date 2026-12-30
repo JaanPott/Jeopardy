@@ -838,3 +838,8 @@ body.is-fullscreen main { height: 100%; }
 }
 .cell-move .mini:hover:not(:disabled) { background: var(--gold); color: #1a1000; border-color: var(--gold); }
 .cell-move .mini:disabled { opacity: .3; }
+
+/* Second question of a Topeltpanus in the editor */
+#ed-second { margin-top: 14px; padding: 12px 14px 14px; border: 1px solid var(--ui-line); border-left: 3px solid var(--gold); border-radius: 6px; }
+#ed-second h4 { margin: 0; font-size: 15px; color: var(--gold); }
+#ed-second .help { margin: 4px 0 0; }

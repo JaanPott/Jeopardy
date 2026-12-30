@@ -47,7 +47,10 @@ function fitText(el, maxPx, minPx = 8) {
    Data
    ====================================================================== */
 const newClue = (question = '', answer = '', dailyDouble = false) =>
-  ({ id: uid(), question, answer, dailyDouble, qMedia: null, aMedia: null });
+  ({ id: uid(), question, answer, dailyDouble, qMedia: null, aMedia: null, second: newSecond() });
+
+/** The follow-up question of a Topeltpanus, shown after the first one's answer. */
+function newSecond() { return { question: '', answer: '', qMedia: null, aMedia: null }; }
 
 /* ---------- Media (images / videos) ---------- */
 let MEDIA_BASE = '';
@@ -244,13 +247,17 @@ function videoAudioOnly(m, missing) {
 function collectMedia(board) {
   const out = [];
   const add = (m) => { if (m && m.file) out.push(m.file); }; // YouTube links have no file
-  board.categories.forEach((c) => c.clues.forEach((q) => { add(q.qMedia); add(q.aMedia); }));
+  board.categories.forEach((c) => c.clues.forEach((q) => {
+    [q, q.second].forEach((p) => { add(p.qMedia); add(p.aMedia); });
+  }));
   add(board.final.qMedia);
   add(board.final.aMedia);
   return [...new Set(out)];
 }
 
 const hasQuestion = (q) => !!(q.question.trim() || q.qMedia);
+/** A Topeltpanus without a filled-in second question plays as a single question. */
+const hasSecond = (clue) => clue.dailyDouble && hasQuestion(clue.second);
 
 /** <img> or <video> for a media reference. `play` = shown on the game screen (autoplay + sound). */
 function mediaEl(m, play) {
@@ -339,14 +346,18 @@ const defaultTeams = () => [1, 2, 3].map((n) => ({ id: uid(), name: `Võistkond 
 function normalizeBoard(b, renamed = {}) {
   b = b && typeof b === 'object' ? b : {};
   const rowValues = Array.isArray(b.rowValues) ? b.rowValues.map((v) => toInt(v)) : [];
+  const texts = (q) => ({
+    question: String((q && q.question) || ''),
+    answer: String((q && q.answer) || ''),
+    qMedia: normalizeMedia(q && q.qMedia, renamed),
+    aMedia: normalizeMedia(q && q.aMedia, renamed)
+  });
   const categories = (Array.isArray(b.categories) ? b.categories : []).map((c) => {
     const clues = (Array.isArray(c && c.clues) ? c.clues : []).slice(0, rowValues.length).map((q) => ({
       id: (q && q.id) || uid(),
-      question: String((q && q.question) || ''),
-      answer: String((q && q.answer) || ''),
+      ...texts(q),
       dailyDouble: !!(q && q.dailyDouble),
-      qMedia: normalizeMedia(q && q.qMedia, renamed),
-      aMedia: normalizeMedia(q && q.aMedia, renamed)
+      second: texts(q && q.second)
     }));
     while (clues.length < rowValues.length) clues.push(newClue());
     return { id: (c && c.id) || uid(), name: String((c && c.name) || ''), clues };
@@ -529,7 +540,7 @@ function fitCategories() {
 /* ======================================================================
    Play view: clue overlay
    ====================================================================== */
-// cur = null | { kind: 'clue', ci, ri, value, stage: 'dd'|'question'|'answer' }
+// cur = null | { kind: 'clue', ci, ri, value, stage: 'dd'|'question'|'answer'|'question2'|'answer2' }
 //            | { kind: 'final', stage: 'intro'|'question'|'answer', wagers: {teamId: n} }
 let cur = null;
 
@@ -594,8 +605,11 @@ function closeOverlay(markUsed) {
 function advance() {
   if (!cur) return;
   if (cur.kind === 'clue') {
+    const clue = state.board.categories[cur.ci].clues[cur.ri];
     if (cur.stage === 'question') cur.stage = 'answer';
-    else if (cur.stage === 'answer') return closeOverlay(true);
+    else if (cur.stage === 'answer' && hasSecond(clue)) cur.stage = 'question2';
+    else if (cur.stage === 'question2') cur.stage = 'answer2';
+    else if (cur.stage === 'answer' || cur.stage === 'answer2') return closeOverlay(true);
     else return; // the Daily Double screen advances with its own button
   } else {
     if (cur.stage === 'intro') cur.stage = 'question';
@@ -621,7 +635,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (typing) e.target.blur();
     // Closing after the answer was shown counts as played; before that it is a misclick.
-    closeOverlay(cur.kind === 'clue' && cur.stage === 'answer');
+    closeOverlay(cur.kind === 'clue' && ['answer', 'question2', 'answer2'].includes(cur.stage));
   } else if (!typing && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight')) {
     e.preventDefault();
     // Don't let Space/Enter also "press" a team button that still has focus.
@@ -638,8 +652,9 @@ function renderOverlay() {
   if (cur.kind === 'clue') {
     const cat = state.board.categories[cur.ci];
     const clue = cat.clues[cur.ri];
+    const onSecond = cur.stage === 'question2' || cur.stage === 'answer2';
     box.append(h('div', { class: 'clue-meta' },
-      cat.name, '  ·  ', h('span', { class: 'meta-value' }, fmt(cur.value))));
+      cat.name, '  ·  ', h('span', { class: 'meta-value' }, fmt(cur.value)), onSecond ? '  ·  2. küsimus' : null));
 
     if (cur.stage === 'dd') {
       const input = h('input', { type: 'number', min: 0, step: 100, value: cur.value });
@@ -662,12 +677,15 @@ function renderOverlay() {
       return;
     }
 
-    if (cur.stage === 'question') {
-      box.append(...clueBody(clue.question, clue.qMedia, 'Küsimus on lisamata.', ''));
+    const part = onSecond ? clue.second : clue;
+    if (cur.stage === 'question' || cur.stage === 'question2') {
+      box.append(...clueBody(part.question, part.qMedia, 'Küsimus on lisamata.', ''));
       box.append(h('div', { class: 'hint' }, 'Kliki, et näha vastust'));
     } else {
-      box.append(...answerBody(clue.question, clue.answer, answerMedia(clue.qMedia, clue.aMedia)));
-      box.append(h('div', { class: 'hint' }, 'Kliki, et naasta mängulauale'));
+      box.append(...answerBody(part.question, part.answer, answerMedia(part.qMedia, part.aMedia)));
+      box.append(h('div', { class: 'hint' }, !onSecond && hasSecond(clue)
+        ? 'Kliki, et näha teist küsimust · Esc viib mängulauale'
+        : 'Kliki, et naasta mängulauale'));
     }
   } else {
     const f = state.board.final;
@@ -893,7 +911,10 @@ function renderAdmin() {
           chip('V: ', clue.aMedia)),
         h('div', { class: 'aq' }, empty ? 'tühi – kliki lisamiseks' : (clue.question || '(ainult meedia)')),
         clue.answer.trim() ? h('div', { class: 'aa' }, 'Vastus: ' + clue.answer) : null,
-        clue.dailyDouble ? h('span', { class: 'badge' }, 'Topeltpanus') : null);
+        clue.dailyDouble
+          ? h('span', { class: 'badge', title: hasSecond(clue) ? 'Kaks küsimust' : 'Teine küsimus on lisamata' },
+            hasSecond(clue) ? 'Topeltpanus ×2' : 'Topeltpanus')
+          : null);
       // Move just this clue within its category (the row buttons move the whole row).
       grid.append(h('div', { class: 'acell-wrap' },
         cell,
@@ -952,7 +973,7 @@ function addRow() {
 }
 
 function hasContent(clues) {
-  return clues.some((q) => q.question.trim() || q.answer.trim() || q.qMedia || q.aMedia);
+  return clues.some((clue) => [clue, clue.second].some((q) => q.question.trim() || q.answer.trim() || q.qMedia || q.aMedia));
 }
 
 function deleteCategory(ci) {
@@ -1274,6 +1295,10 @@ const edQSlot = mediaSlot(() => edPos && edClue().qMedia, (m) => { edClue().qMed
 const edASlot = mediaSlot(() => edPos && edClue().aMedia, (m) => { edClue().aMedia = m; persist(); });
 $('#ed-q').closest('label').after(edQSlot);
 $('#ed-a').closest('label').after(edASlot);
+const edQ2Slot = mediaSlot(() => edPos && edClue().second.qMedia, (m) => { edClue().second.qMedia = m; persist(); }, { crop: true });
+const edA2Slot = mediaSlot(() => edPos && edClue().second.aMedia, (m) => { edClue().second.aMedia = m; persist(); });
+$('#ed-q2').closest('label').after(edQ2Slot);
+$('#ed-a2').closest('label').after(edA2Slot);
 
 function loadEditor() {
   const { ci, ri } = edPos;
@@ -1285,8 +1310,10 @@ function loadEditor() {
   $('#ed-q').value = clue.question;
   $('#ed-a').value = clue.answer;
   $('#ed-dd').checked = clue.dailyDouble;
-  edQSlot.refresh();
-  edASlot.refresh();
+  $('#ed-second').classList.toggle('hidden', !clue.dailyDouble);
+  $('#ed-q2').value = clue.second.question;
+  $('#ed-a2').value = clue.second.answer;
+  [edQSlot, edASlot, edQ2Slot, edA2Slot].forEach((s) => s.refresh());
   const cells = state.board.categories.length * state.board.rowValues.length;
   const idx = ci * state.board.rowValues.length + ri;
   $('#ed-prev').disabled = idx === 0;
@@ -1296,7 +1323,18 @@ function loadEditor() {
 const edClue = () => state.board.categories[edPos.ci].clues[edPos.ri];
 $('#ed-q').addEventListener('input', (e) => { edClue().question = e.target.value; persist(); });
 $('#ed-a').addEventListener('input', (e) => { edClue().answer = e.target.value; persist(); });
-$('#ed-dd').addEventListener('change', (e) => { edClue().dailyDouble = e.target.checked; persist(); });
+$('#ed-q2').addEventListener('input', (e) => { edClue().second.question = e.target.value; persist(); });
+$('#ed-a2').addEventListener('input', (e) => { edClue().second.answer = e.target.value; persist(); });
+// Unticking only hides the second question; its text comes back if the box is ticked again.
+$('#ed-dd').addEventListener('change', (e) => {
+  edClue().dailyDouble = e.target.checked;
+  persist();
+  $('#ed-second').classList.toggle('hidden', !e.target.checked);
+  if (e.target.checked) {
+    $('#ed-second').scrollIntoView({ block: 'nearest' });
+    $('#ed-q2').focus();
+  }
+});
 
 // Walks down a category, then on to the top of the next one.
 function stepEditor(dir) {
