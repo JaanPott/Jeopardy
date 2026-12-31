@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#02042a">
+<title>KuldVillak – buzzer</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column; align-items: center;
+    padding: max(16px, env(safe-area-inset-top)) 18px max(16px, env(safe-area-inset-bottom));
+    background: radial-gradient(ellipse at 50% 0%, #0b1580 0%, #02042a 55%, #000 100%) fixed;
+    color: #fff; font-family: system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    touch-action: manipulation;
+  }
+  .hidden { display: none !important; }
+  h1 { margin: 0; font-size: 26px; color: #ffd56a; text-shadow: 2px 2px 0 #000; }
+  #net { min-height: 24px; margin-top: 4px; font-size: 15px; color: #ffb4b4; }
+  .screen { flex: 1; width: 100%; max-width: 460px; display: flex; flex-direction: column; }
+  #choose h2 { text-align: center; font-size: 21px; margin: 18px 0; }
+  #teams { display: flex; flex-direction: column; gap: 12px; }
+  #teams button {
+    padding: 20px 14px; border: 2px solid #e9b44c; border-radius: 12px;
+    background: #060ce9; color: #fff; font: 700 21px system-ui, sans-serif; overflow-wrap: anywhere;
+  }
+  #teams button:active { background: #2a30ff; }
+  #team { text-align: center; font-size: 24px; font-weight: 700; margin-top: 12px; overflow-wrap: anywhere; }
+  #change {
+    align-self: center; margin-top: 10px; padding: 8px 14px; border: 1px solid #4b55b8; border-radius: 8px;
+    background: none; color: #c9ccff; font-size: 15px;
+  }
+  .mid { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  #buzz {
+    width: min(78vw, 54vh, 380px); aspect-ratio: 1; border-radius: 50%; border: 8px solid #3b0308;
+    background: radial-gradient(circle at 35% 28%, #ff7b7b, #e0121f 45%, #9a0812);
+    box-shadow: 0 14px 0 #4a040a, 0 22px 34px rgba(0, 0, 0, .6);
+    color: #fff; font: 800 34px system-ui, sans-serif; text-shadow: 0 2px 0 #000;
+    touch-action: none;
+  }
+  #buzz.down, #buzz:disabled { transform: translateY(10px); box-shadow: 0 4px 0 #4a040a; }
+  #buzz:disabled { filter: saturate(.35) brightness(.75); }
+  #buzz.placed { filter: none; background: radial-gradient(circle at 35% 28%, #6f8cff, #1a2be0 45%, #0a1190); border-color: #02063f; }
+  #buzz.first { background: radial-gradient(circle at 35% 28%, #fff1b8, #f0b429 45%, #a86d05); border-color: #4b3003; color: #1a1000; text-shadow: none; }
+</style>
+</head>
+<body>
+  <h1>KuldVillak</h1>
+  <div id="net" role="status">Ühendan…</div>
+
+  <div id="choose" class="screen hidden">
+    <h2>Vali oma võistkond</h2>
+    <div id="teams"></div>
+  </div>
+
+  <div id="play" class="screen hidden">
+    <div id="team"></div>
+    <button id="change" type="button">Vaheta võistkonda</button>
+    <div class="mid"><button id="buzz" type="button">VAJUTA</button></div>
+  </div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const PLACES = ['ESIMENE', 'TEINE', 'KOLMAS', 'NELJAS', 'VIIES', 'KUUES', 'SEITSMES', 'KAHEKSAS'];
+const KEY = 'kv-team';
+let team = null;
+try { team = sessionStorage.getItem(KEY); } catch {}
+let state = null;      // { teams, order, round } from the game
+let ws = null, lastMsg = 0, retry = null;
+let sentRound = null;  // the round we have pressed in, until the game answers
+let sentAt = 0;
+let shownTeams = '';
+
+const online = () => ws && ws.readyState === 1;
+const send = (m) => { if (online()) ws.send(JSON.stringify(m)); };
+
+function connect() {
+  clearTimeout(retry);
+  if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; ws.close(); }
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  lastMsg = Date.now();
+  ws.onopen = () => { lastMsg = Date.now(); render(); };
+  ws.onmessage = (e) => {
+    lastMsg = Date.now();
+    state = JSON.parse(e.data);
+    sentRound = null;
+    render();
+  };
+  ws.onclose = () => { sentRound = null; render(); retry = setTimeout(connect, 1200); };
+}
+
+// A phone that was asleep may hold a dead connection without knowing it.
+setInterval(() => {
+  if (document.hidden) return;
+  if (online()) send({ t: 'hi' });
+  if (Date.now() - lastMsg > 12000) connect();
+}, 5000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  keepAwake();
+  if (!online()) return connect();
+  const before = lastMsg;
+  send({ t: 'hi' });
+  setTimeout(() => { if (lastMsg === before) connect(); }, 2500);
+});
+
+async function keepAwake() {
+  try { if (navigator.wakeLock && team) await navigator.wakeLock.request('screen'); } catch {}
+}
+
+function setTeam(id) {
+  team = id;
+  try { id ? sessionStorage.setItem(KEY, id) : sessionStorage.removeItem(KEY); } catch {}
+  keepAwake();
+  render();
+}
+
+function render() {
+  $('net').textContent = online() && state ? '' : state ? 'Ühendus katkes, proovin uuesti…' : 'Ühendan…';
+  if (!state) return;
+  const mine = state.teams.find((t) => t.id === team);
+  $('choose').classList.toggle('hidden', !!mine);
+  $('play').classList.toggle('hidden', !mine);
+  if (!mine) {
+    // Rebuilt only when the teams change, so an update can't swallow a tap.
+    const key = JSON.stringify(state.teams);
+    if (key === shownTeams) return;
+    shownTeams = key;
+    $('teams').replaceChildren(...state.teams.map((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = t.name || '—';
+      b.onclick = () => setTeam(t.id);
+      return b;
+    }));
+    return;
+  }
+  $('team').textContent = mine.name || '—';
+  const place = state.order.indexOf(team);
+  const b = $('buzz');
+  b.disabled = place >= 0 || sentRound === state.round || !online();
+  b.classList.toggle('placed', place >= 0);
+  b.classList.toggle('first', place === 0);
+  b.textContent = place >= 0 ? (PLACES[place] || (place + 1) + '.') : sentRound === state.round ? '…' : 'VAJUTA';
+}
+
+// pointerdown, not click: it counts the moment the finger touches the button.
+$('buzz').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  press();
+});
+$('buzz').addEventListener('click', press); // keyboards and screen readers
+function press() {
+  if (!state || !online() || $('buzz').disabled) return;
+  sentRound = state.round;
+  const at = sentAt = Date.now();
+  send({ t: 'buzz', team, round: state.round });
+  try { if (navigator.vibrate) navigator.vibrate(60); } catch {}
+  render();
+  setTimeout(() => { if (sentRound !== null && sentAt === at) connect(); }, 3000); // no answer: the connection is dead
+}
+$('change').addEventListener('click', () => setTeam(null));
+connect();
+</script>
+</body>
+</html>

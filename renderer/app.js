@@ -630,7 +630,7 @@ document.addEventListener('keydown', (e) => {
     window.kv.toggleFullscreen();
     return;
   }
-  if (!cur || currentView !== 'play') return;
+  if (!cur || currentView !== 'play' || $('#buzzer').open) return;
   const typing = e.target.matches && e.target.matches('input, textarea');
   if (e.key === 'Escape') {
     if (typing) e.target.blur();
@@ -756,6 +756,8 @@ function renderTeams() {
       renderTeams();
     }
   }, h('span', { class: 'plus-big' }, '+'), 'Lisa võistkond'));
+  window.kv.buzzer.setTeams(state.play.teams.map(({ id, name }) => ({ id, name })));
+  renderBuzzOrder();
 }
 
 function changeScore(team, delta) {
@@ -820,9 +822,88 @@ function teamCard(team, final, v) {
     persist();
     renderTeams();
   }));
-  card.append(name);
+  card.append(h('div', { class: 'buzz-place' }), name);
   return card;
 }
+
+/* ---------- Phone buzzers ---------- */
+let buzz = { status: 'off', order: [], phones: 0 };
+const PLACES = ['Esimene', 'Teine', 'Kolmas', 'Neljas', 'Viies', 'Kuues', 'Seitsmes', 'Kaheksas'];
+
+/** Shows above each team's name whether it buzzed first, second… Changes the cards in place so typing isn't interrupted. */
+function renderBuzzOrder() {
+  const on = buzz.status === 'ready';
+  $('#teams').classList.toggle('buzz-on', on);
+  $('#buzz-corner').classList.toggle('hidden', !on);
+  document.querySelectorAll('#teams .team').forEach((card) => {
+    const place = on ? buzz.order.indexOf(card.dataset.id) : -1;
+    card.classList.toggle('buzz-first', place === 0);
+    const el = $('.buzz-place', card);
+    el.className = 'buzz-place' + (place >= 0 ? ' p' + (place + 1) : '');
+    el.textContent = place < 0 ? '' : PLACES[place] || place + 1 + '.';
+  });
+}
+
+const BUZZ_ERRORS = {
+  offline: 'Internetiühendus puudub. Buzzer vajab internetti.',
+  busy: 'Cloudflare lubab praegu liiga vähe uusi ühendusi. Proovi mõne minuti pärast uuesti.',
+  timeout: 'Cloudflare ei vastanud õigel ajal. Proovi uuesti.',
+  closed: 'Ühendus Cloudflare\'iga katkes. Käivita uuesti ja lase mängijatel uus QR-kood skannida.',
+  checksum: 'Allalaaditud fail ei olnud õige ja see kustutati. Proovi uuesti.',
+  download: 'Cloudflare\'i programmi allalaadimine ebaõnnestus. Proovi uuesti.',
+  platform: 'Selle arvuti jaoks ei saa Cloudflare\'i programmi automaatselt alla laadida. Paigalda cloudflared ise.',
+  run: 'Cloudflare\'i programmi ei õnnestunud käivitada.'
+};
+
+async function startBuzzer() {
+  const res = await window.kv.buzzer.start();
+  if (!res.needsDownload) return;
+  if (confirm('Buzzer vajab Cloudflare\'i programmi „cloudflared“, mida selles arvutis veel ei ole.\n\nKas laadida see alla? (20–60 MB, github.com/cloudflare, ainult üks kord)')) {
+    window.kv.buzzer.start({ allowDownload: true });
+  }
+}
+
+function renderBuzzerDialog() {
+  const closeBtn = h('button', { type: 'button', onclick: () => $('#buzzer').close() }, 'Sulge aken');
+  const startBtn = (label) => h('button', { type: 'button', class: 'primary', onclick: startBuzzer }, label);
+  const stopBtn = (label) => h('button', { type: 'button', onclick: () => window.kv.buzzer.stop() }, label);
+  const view = {
+    off: () => [
+      h('p', { class: 'help' }, 'Mängijad skannivad QR-koodi, valivad oma võistkonna ja vajutavad telefonis nuppu. ',
+        'Selleks avatakse Cloudflare\'i kaudu ajutine veebiaadress. Selle kaudu on nähtav ainult buzzer, mitte küsimused ega vastused.'),
+      h('div', { class: 'ed-buttons' }, startBtn('Käivita buzzer'), h('span', { class: 'spacer' }), closeBtn)],
+    download: () => [
+      h('p', {}, `Laadin alla Cloudflare'i programmi… ${buzz.progress || 0}%`),
+      h('div', { class: 'ed-buttons' }, stopBtn('Katkesta'))],
+    starting: () => [
+      h('p', {}, 'Loon ühendust… See võtab kuni pool minutit.'),
+      h('div', { class: 'ed-buttons' }, stopBtn('Katkesta'))],
+    ready: () => [
+      h('img', { class: 'buzz-qr', src: buzz.qr, alt: 'QR-kood' }),
+      h('div', { class: 'buzz-url' }, buzz.url.replace('https://', '')),
+      h('p', { class: 'buzz-phones' }, 'Ühendatud telefone: ', h('b', {}, String(buzz.phones))),
+      h('div', { class: 'ed-buttons' }, stopBtn('Lõpeta buzzer'), h('span', { class: 'spacer' }),
+        h('button', { type: 'button', class: 'primary', onclick: () => $('#buzzer').close() }, 'Valmis'))],
+    error: () => [
+      h('p', { class: 'buzz-err' }, BUZZ_ERRORS[buzz.error] || 'Buzzeri käivitamine ebaõnnestus. Proovi uuesti.'),
+      h('div', { class: 'ed-buttons' }, startBtn('Proovi uuesti'), h('span', { class: 'spacer' }), closeBtn)]
+  }[buzz.status];
+  $('#buzzer-body').replaceChildren(...view());
+}
+
+window.kv.buzzer.onState((s) => {
+  const before = buzz.status;
+  buzz = s;
+  $('#btn-buzzer').classList.toggle('on', s.status === 'ready');
+  renderBuzzOrder();
+  const count = $('#buzzer .buzz-phones b');
+  if (s.status === 'ready' && before === 'ready' && count) count.textContent = String(s.phones);
+  else renderBuzzerDialog();
+  // The tunnel died in the middle of a game: the host has to know, the phones can't.
+  if (s.status === 'error' && before === 'ready' && !$('#buzzer').open) $('#buzzer').showModal();
+});
+$('#btn-buzzer').addEventListener('click', () => { renderBuzzerDialog(); $('#buzzer').showModal(); });
+$('#buzz-reset').addEventListener('click', (e) => { e.currentTarget.blur(); window.kv.buzzer.reset(); });
 
 /** Replaces an element's content with an input; commits on Enter/blur, cancels on Escape. */
 function editInline(el, value, type, commit) {

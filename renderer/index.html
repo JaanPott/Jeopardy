@@ -15,6 +15,7 @@
       <button class="tab" data-view="admin">Admin</button>
     </div>
     <div class="actions" id="play-actions">
+      <button id="btn-buzzer">Buzzer</button>
       <button id="btn-final">Finaalvoor</button>
       <button id="btn-new-game">Uus mäng</button>
       <button id="btn-fullscreen">Täisekraan</button>
@@ -36,6 +37,9 @@
         </div>
       </div>
       <div id="teams"></div>
+      <div id="buzz-corner" class="hidden">
+        <button id="buzz-reset" type="button" title="Kõik võistkonnad saavad uuesti vajutada">↺ Nulli buzzer</button>
+      </div>
     </section>
 
     <section id="view-admin" class="view hidden"></section>
@@ -68,6 +72,11 @@
         <button value="close" class="primary">Valmis</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="buzzer">
+    <h3>Buzzer telefonis</h3>
+    <div id="buzzer-body"></div>
   </dialog>
 
   <script src="app.js"></script>

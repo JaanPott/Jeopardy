@@ -38,6 +38,16 @@ Get the latest version from the [Releases page](https://github.com/JaanPott/Jeop
 - *Uus mäng* reopens every question and resets the scores to 0. Right-click a used square to reopen just that one.
 - `F11` or *Täisekraan* switches to fullscreen. `Space`/`Enter` moves forward and `Esc` closes the question.
 
+### Phone buzzers
+
+Click **Buzzer** (*Mäng* tab) → *Käivita buzzer*. After 10–30 seconds a QR code appears. Players scan it, choose their team and get a big button.
+
+- The order in which teams press (*Esimene*, *Teine*, *Kolmas* …) shows above each team's name. Several phones can join the same team; only the team's first press counts.
+- **↺ Nulli buzzer** in the top right corner clears the order so everyone can press again.
+- It works through a temporary [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/), so players don't need to be on the same Wi-Fi. No account is needed. Every start gives a new address, so players must scan the new code. *Lõpeta buzzer*, or closing the app, takes the address down.
+- Only the buzzer page (with the team names) is reachable from outside, never the questions or answers. Anyone who has the address can press, so don't post it publicly.
+- The tunnel is run by Cloudflare's `cloudflared` program. If the computer doesn't have it, the app offers to download it once (20–60 MB, checksum verified).
+
 ## Development
 
 ```bash
@@ -53,8 +63,8 @@ npm run dist:mac     # build the macOS .dmg into dist/ (on a Mac)
 Bump `version` in `package.json`, then push a tag:
 
 ```bash
-git tag v1.0.7
-git push origin v1.0.7
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 GitHub Actions builds the Windows `.exe`, the Linux `.deb` installer and AppImage, and the macOS `.dmg`, and attaches them to a new release.

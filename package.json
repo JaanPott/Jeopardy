@@ -1,7 +1,7 @@
 {
   "name": "kuldvillak",
   "productName": "KuldVillak",
-  "version": "1.0.7",
+  "version": "1.1.0",
   "description": "KuldVillak – mälumänguprogramm (admin- ja mänguvaade)",
   "author": "Jaan Artur Pott",
   "private": true,
@@ -19,6 +19,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "buzzer/**/*",
       "renderer/**/*"
     ],
     "directories": {
@@ -77,7 +78,9 @@
   },
   "desktopName": "kuldvillak.desktop",
   "dependencies": {
-    "adm-zip": "^0.6.1"
+    "adm-zip": "^0.6.1",
+    "qrcode-generator": "^2.0.4",
+    "ws": "^8.23.4"
   },
   "homepage": "https://github.com/JaanPott/Jeopardy"
 }

@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('kv', {
   addMediaFile: (file) => ipcRenderer.invoke('media:add-path', webUtils.getPathForFile(file)),
   mediaGC: (keep) => ipcRenderer.invoke('media:gc', keep),
   youtubeInfo: (videoId) => ipcRenderer.invoke('youtube:info', videoId),
+  buzzer: {
+    start: (opts) => ipcRenderer.invoke('buzzer:start', opts),
+    stop: () => ipcRenderer.invoke('buzzer:stop'),
+    reset: () => ipcRenderer.invoke('buzzer:reset'),
+    setTeams: (teams) => ipcRenderer.invoke('buzzer:teams', teams),
+    onState: (cb) => ipcRenderer.on('buzzer:state', (_e, state) => cb(state))
+  },
   toggleFullscreen: () => ipcRenderer.invoke('window:fullscreen'),
   onFullscreen: (cb) => ipcRenderer.on('window:fullscreen-changed', (_e, on) => cb(on))
 });

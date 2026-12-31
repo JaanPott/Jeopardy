@@ -111,6 +111,7 @@ body.is-fullscreen main { height: 100%; }
 
 /* ---------- Play view ---------- */
 #view-play {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: radial-gradient(ellipse at 50% 0%, #0b1580 0%, #02042a 55%, #000 100%);
@@ -843,3 +844,44 @@ body.is-fullscreen main { height: 100%; }
 #ed-second { margin-top: 14px; padding: 12px 14px 14px; border: 1px solid var(--ui-line); border-left: 3px solid var(--gold); border-radius: 6px; }
 #ed-second h4 { margin: 0; font-size: 15px; color: var(--gold); }
 #ed-second .help { margin: 4px 0 0; }
+
+/* ---------- Phone buzzers ---------- */
+#topbar #btn-buzzer.on { border-color: #2fae62; color: #7be3a3; }
+#buzz-corner { position: absolute; top: 1.4vh; right: 1.2vw; z-index: 5; }
+#buzz-reset {
+  padding: .5em 1em; border: 0; border-radius: 6px;
+  background: #b3202c; color: #fff; box-shadow: 0 .18em 0 #5a0c13;
+  font-family: var(--display); font-size: 2.4vh; letter-spacing: .04em;
+}
+#buzz-reset:hover { filter: brightness(1.15); }
+#buzz-reset:active { transform: translateY(2px); box-shadow: none; }
+
+/* While buzzers are on, every card keeps a row for the place, so nothing jumps when a team buzzes. */
+.buzz-place { display: none; }
+#teams.buzz-on { height: 21.5vh; }
+.buzz-on .team { grid-template-rows: 1fr 3vh auto; }
+.buzz-on .team .name { grid-row: 3; }
+.buzz-on .buzz-place {
+  grid-column: 1 / -1; grid-row: 2; justify-self: center;
+  display: flex; align-items: center;
+  font-family: var(--display); font-size: 2.3vh; line-height: 1; letter-spacing: .05em; text-transform: uppercase;
+  border-radius: 1.5vh;
+}
+.buzz-place[class*=" p"] { padding: 0 1em; background: #2b3170; color: #fff; animation: buzz-in 260ms cubic-bezier(.2, 1.6, .4, 1); }
+.buzz-place.p1 { background: var(--gold); color: #1a1000; }
+.buzz-place.p2 { background: #cfd5e2; color: #14182b; }
+.buzz-place.p3 { background: #c07a3e; color: #1a0c00; }
+.team.buzz-first { border-color: var(--gold); box-shadow: 0 0 1.6vw rgba(233, 180, 76, .65); }
+@keyframes buzz-in { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+
+#buzzer {
+  width: min(480px, 92vw); max-height: 96vh; overflow: auto;
+  background: var(--ui-panel); color: var(--ui-text);
+  border: 1px solid var(--ui-line); border-radius: 10px; padding: 20px 22px;
+}
+#buzzer::backdrop { background: rgba(0, 0, 10, .65); }
+#buzzer h3 { margin: 0 0 12px; font-family: var(--display); font-weight: 400; font-size: 22px; letter-spacing: .04em; }
+.buzz-qr { display: block; width: min(100%, 58vh); margin: 0 auto; border-radius: 8px; }
+.buzz-url { margin-top: 10px; text-align: center; font-size: 15px; color: var(--gold); user-select: text; overflow-wrap: anywhere; }
+.buzz-phones { text-align: center; margin: 10px 0 0; }
+.buzz-err { color: #ffb4b4; }

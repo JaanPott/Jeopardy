@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
 const AdmZip = require('adm-zip');
+const { createBuzzer } = require('./buzzer/server');
 
 // Set by the test harness to render without a visible window.
 const HEADLESS = !!process.env.KV_HEADLESS;
@@ -16,11 +17,13 @@ const VIDEO_EXT = ['mp4', 'webm', 'ogv', 'ogg', 'mov', 'm4v', 'mkv'];
 const SAFE_NAME = /^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/;
 
 let win;
-let ORIGIN = ''; // http://127.0.0.1:<port>, set once the local server is up
+let ORIGIN = ''; // http://localhost:<port>, set once the local server is up
 
 /* ---------- Local server ----------
-   The app is served over http://127.0.0.1 instead of file:// because YouTube's
+   The app is served over http://localhost instead of file:// because YouTube's
    player refuses to run inside pages that have no web origin ("Error 153").
+   The address must be "localhost": for some videos YouTube claims the owner forbids
+   embedding ("Error 150") when the page's address is a bare IP like 127.0.0.1.
    It only listens on this computer and only serves the app's own files and media. */
 const MIME = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
@@ -269,13 +272,26 @@ ipcMain.handle('data:import', async () => {
   }
 });
 
+/* ---------- Phone buzzers ---------- */
+let buzzer = null;
+const getBuzzer = () => buzzer || (buzzer = createBuzzer({
+  dataDir: app.getPath('userData'),
+  fetch: (...a) => net.fetch(...a),
+  onChange: (state) => { if (win && !win.isDestroyed()) win.webContents.send('buzzer:state', state); }
+}));
+ipcMain.handle('buzzer:start', (_e, opts) => getBuzzer().start({ allowDownload: !!(opts && opts.allowDownload) }));
+ipcMain.handle('buzzer:stop', () => getBuzzer().stop());
+ipcMain.handle('buzzer:reset', () => getBuzzer().reset());
+ipcMain.handle('buzzer:teams', (_e, teams) => getBuzzer().setTeams(teams));
+app.on('will-quit', () => { if (buzzer) buzzer.stop(); });
+
 ipcMain.handle('window:fullscreen', () => {
   win.setFullScreen(!win.isFullScreen());
   return win.isFullScreen();
 });
 
 app.whenReady().then(async () => {
-  ORIGIN = 'http://127.0.0.1:' + (await startServer());
+  ORIGIN = 'http://localhost:' + (await startServer());
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());
